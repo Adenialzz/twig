@@ -967,11 +967,7 @@ fn run_inner(
         let window_id = fields.next().unwrap_or_default();
         let task = fields.next().unwrap_or_default();
         let name = fields.next().unwrap_or_default();
-        let next_label = status(
-            window_id,
-            task,
-            task_picker.as_ref().is_some_and(TaskPicker::showing_recent),
-        );
+        let next_label = status(window_id, task, task_picker.is_some());
         if next_label != label {
             label = next_label;
             dirty = true;

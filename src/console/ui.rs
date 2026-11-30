@@ -2307,8 +2307,8 @@ mod tests {
         use twig_cli::notification::{RecentTask, TaskPicker};
         let mut app = fixture();
         let mut picker = TaskPicker::new(Ok(vec![
-            RecentTask::new(("alpha".into(), "main".into()), 0),
-            RecentTask::new(("beta".into(), "main".into()), 0),
+            RecentTask::new(("alpha".into(), "main".into())),
+            RecentTask::new(("beta".into(), "main".into())),
         ]));
         picker.key(KeyEvent::new(KeyCode::Tab, KeyModifiers::NONE), &[]);
         picker.key(KeyEvent::new(KeyCode::Down, KeyModifiers::NONE), &[]);
@@ -2323,7 +2323,7 @@ mod tests {
                 .collect::<Vec<_>>()
                 .join(" ")
         };
-        let active = "› beta 主工作目录 运行中";
+        let active = "› 主工作目录 beta 运行中";
         assert!(draw(&app.snapshot).contains(active));
         app.snapshot.threads[1].status = json!({"type":"idle"});
         assert!(!draw(&app.snapshot).contains("运行中"));
@@ -2341,7 +2341,7 @@ mod tests {
         app.snapshot.codex_checked = Some(Instant::now() - Duration::from_secs(30));
         let stale = draw(&app.snapshot);
         assert!(!stale.contains("运行中"));
-        assert!(stale.contains("› beta 主工作目录"));
+        assert!(stale.contains("› 主工作目录 beta"));
         app.snapshot.codex_checked = Some(Instant::now());
         app.snapshot.codex_error = Some("offline".into());
         assert!(!draw(&app.snapshot).contains("运行中"));
