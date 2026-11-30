@@ -173,18 +173,11 @@ pub struct UnreadTask {
 
 pub struct RecentTask {
     key: (String, String),
-    boundary: Option<&'static str>,
 }
 
 impl RecentTask {
-    pub fn new(key: (String, String), age_ms: u64) -> Self {
-        let boundary = match age_ms / 86_400_000 {
-            0 => Some("近一天"),
-            1..=2 => Some("近三天"),
-            3..=6 => Some("近一周"),
-            _ => None,
-        };
-        Self { key, boundary }
+    pub fn new(key: (String, String)) -> Self {
+        Self { key }
     }
 }
 
@@ -336,10 +329,6 @@ impl TaskPicker {
         });
     }
 
-    pub fn showing_recent(&self) -> bool {
-        self.showing_recent
-    }
-
     pub fn draw(
         &self,
         frame: &mut Frame,
@@ -355,142 +344,170 @@ impl TaskPicker {
             width,
             height,
         );
-        let (title, empty, footer, last_header) = if self.showing_recent {
-            (
-                " 未读任务  [最近任务] ",
-                self.recent_error.as_deref().unwrap_or("暂无其他最近任务"),
-                self.feedback.as_deref().unwrap_or(
-                    " Tab 切换 · j/k 选择 · gg/G 首尾 · Enter 进入 · Esc 关闭 · uu 未读 ",
-                ),
-                "Codex 状态",
-            )
+        let empty = if self.showing_recent {
+            self.recent_error.as_deref().unwrap_or("暂无其他最近任务")
         } else {
-            (
-                " [未读任务]  最近任务 ",
-                "暂无未读任务",
-                " Tab 切换 · j/k 选择 · gg/G 首尾 · Enter 进入 · Esc 关闭 ",
-                "未读数",
-            )
+            "暂无未读任务"
+        };
+        let footer = if width < 44 {
+            " Tab 切换 · Enter 进入 · Esc "
+        } else if self.showing_recent && width >= 54 {
+            " Tab 切换 · Enter 进入 · Esc 关闭 · uu 未读 "
+        } else {
+            " Tab 切换 · Enter 进入 · Esc 关闭 "
         };
         let block = Block::default()
-            .title(title)
-            .title_bottom(footer)
+            .title(" 任务 ")
+            .title_bottom(self.feedback.as_deref().unwrap_or(footer))
             .borders(Borders::ALL)
             .border_type(BorderType::Rounded)
             .style(Style::default().fg(Color::White).bg(Color::Black))
-            .border_style(Style::default().fg(Color::Yellow));
+            .border_style(Style::default().fg(Color::DarkGray));
         let inner = block.inner(area);
         frame.render_widget(Clear, area);
         frame.render_widget(block, area);
 
-        let available = usize::from(inner.width).saturating_sub(4); // 行首光标和两个列间空格
-        let last_width = if self.showing_recent {
-            10
-        } else {
-            tasks
-                .iter()
-                .map(|t| t.count.to_string().len())
-                .max()
-                .unwrap_or(0)
-                .max(6)
-        }
-        .min(available);
-        let names_width = available - last_width;
-        let project_width = (names_width / 3).min(20);
-        let task_width = names_width - project_width;
-        let columns = |project: &str, task: &str, last: &str, style: Style, selected: bool| {
-            let marker = if selected { "› " } else { "  " };
+        let tabs = if self.showing_recent {
             Line::from(vec![
-                Span::raw(format!(
-                    "{marker}{} {} ",
-                    field(project, project_width, false),
-                    field(task, task_width, false)
-                )),
-                Span::styled(field(last, last_width, !self.showing_recent), style),
+                Span::styled("  未读    ", Color::Gray),
+                Span::styled("[最近]", Modifier::BOLD),
+            ])
+        } else {
+            Line::from(vec![
+                Span::styled("  [未读]", Modifier::BOLD),
+                Span::styled("    最近", Color::Gray),
             ])
         };
-        let header = columns("项目", "任务", last_header, Style::default(), false);
+        let mut rows = inner.rows();
+        frame.render_widget(Paragraph::new(tabs), rows.next().unwrap_or_default());
+
+        let stacked = inner.width < 42;
+        let available = usize::from(inner.width).saturating_sub(if stacked { 4 } else { 5 });
+        let unread_width = tasks
+            .iter()
+            .map(|task| task.count.to_string().len())
+            .max()
+            .unwrap_or_default()
+            .max(4)
+            .min(available);
+        let codex_width = 6.min(available - unread_width);
+        let names_width = available - unread_width - codex_width;
+        let project_width = if stacked {
+            0
+        } else {
+            (names_width / 3).min(20)
+        };
+        let task_width = names_width - project_width;
+        let columns = |marker: &str,
+                       task: &str,
+                       project: &str,
+                       codex: Span<'static>,
+                       unread: Span<'static>| {
+            let mut spans = vec![Span::raw(format!(
+                "{marker}{}",
+                field(task, task_width, false)
+            ))];
+            if !stacked {
+                spans.push(Span::styled(
+                    format!(" {}", field(project, project_width, false)),
+                    Color::Gray,
+                ));
+            }
+            spans.extend([Span::raw(" "), codex, Span::raw(" "), unread]);
+            Line::from(spans)
+        };
+        let header = columns(
+            "  ",
+            "任务",
+            "项目",
+            Span::raw(field("Codex", codex_width, false)),
+            Span::raw(field("未读", unread_width, true)),
+        );
         frame.render_widget(
             Paragraph::new(header).style(Style::default().add_modifier(Modifier::BOLD)),
-            inner.rows().next().unwrap_or_default(),
+            rows.next().unwrap_or_default(),
         );
-
         let body = Rect::new(
             inner.x,
-            inner.y.saturating_add(1),
+            inner.y.saturating_add(2),
             inner.width,
-            inner.height.saturating_sub(1),
+            inner.height.saturating_sub(2),
         );
-        let mut items = Vec::new();
-        let mut selected = None;
-        if self.showing_recent {
-            let separator = |label: &str| {
-                ListItem::new(Line::from(format!("── {label} ──")).centered())
-                    .style(Style::default().fg(Color::DarkGray))
+
+        let selected = if self.showing_recent {
+            Some(self.recent_index)
+        } else {
+            self.unread_index(tasks)
+        };
+        let row = |index, project: &String, task: &String, count: Option<usize>| {
+            let active = selected == Some(index);
+            let marker = if active { "› " } else { "  " };
+            let label = if task == "main" {
+                "主工作目录"
+            } else {
+                task
             };
-            for (index, row) in self.recent.iter().enumerate() {
-                if row.boundary.is_none()
-                    && (index == 0 || self.recent[index - 1].boundary.is_some())
-                {
-                    items.push(separator("更早"));
-                }
-                let active = index == self.recent_index;
-                if active {
-                    selected = Some(items.len());
-                }
-                let (project, task) = &row.key;
-                let label = if task == "main" {
-                    "主工作目录"
-                } else {
-                    task
-                };
-                let status = if running.is_some_and(|tasks| tasks.contains(&row.key)) {
+            let status =
+                if running.is_some_and(|keys| keys.contains(&(project.clone(), task.clone()))) {
                     "运行中"
                 } else {
                     ""
                 };
-                items.push(ListItem::new(columns(
-                    project,
-                    label,
-                    status,
-                    Style::default().fg(Color::Cyan),
-                    active,
-                )));
-                if let Some(label) = row.boundary
-                    && self.recent.get(index + 1).and_then(|next| next.boundary) != Some(label)
-                {
-                    items.push(separator(label));
-                }
+            let count = count.map(|count| count.to_string()).unwrap_or_default();
+            let line = columns(
+                marker,
+                label,
+                project,
+                Span::styled(field(status, codex_width, false), Color::Cyan),
+                Span::styled(field(&count, unread_width, true), Color::Yellow),
+            );
+            let mut lines = vec![line];
+            if stacked && body.height >= 2 {
+                lines.push(Line::styled(
+                    format!(
+                        "  {}",
+                        field(project, usize::from(inner.width).saturating_sub(2), false)
+                    ),
+                    Color::Gray,
+                ));
             }
+            ListItem::new(lines)
+        };
+        let items: Vec<_> = if self.showing_recent {
+            self.recent
+                .iter()
+                .enumerate()
+                .map(|(index, recent)| {
+                    let (project, task) = &recent.key;
+                    let count = tasks
+                        .iter()
+                        .find(|unread| {
+                            unread.notice.project == *project && unread.notice.task == *task
+                        })
+                        .map(|unread| unread.count);
+                    row(index, project, task, count)
+                })
+                .collect()
         } else {
-            selected = self.unread_index(tasks);
-            for (index, task) in tasks.iter().enumerate() {
-                items.push(ListItem::new(columns(
-                    &task.notice.project,
-                    &task.notice.task,
-                    &task.count.to_string(),
-                    Style::default(),
-                    selected == Some(index),
-                )));
-            }
-        }
+            tasks
+                .iter()
+                .enumerate()
+                .map(|(index, unread)| {
+                    row(
+                        index,
+                        &unread.notice.project,
+                        &unread.notice.task,
+                        Some(unread.count),
+                    )
+                })
+                .collect()
+        };
         if items.is_empty() {
             frame.render_widget(Paragraph::new(empty), body);
             return;
         }
-        let items = items.into_iter().enumerate().map(|(index, item)| {
-            if Some(index) == selected {
-                item.style(Style::default().fg(Color::Yellow))
-            } else {
-                item
-            }
-        });
         frame.render_stateful_widget(
-            List::new(items).highlight_style(
-                Style::default()
-                    .bg(Color::DarkGray)
-                    .add_modifier(Modifier::BOLD),
-            ),
+            List::new(items).highlight_style(Style::default().bg(Color::DarkGray)),
             body,
             &mut ListState::default().with_selected(selected),
         );
@@ -539,13 +556,7 @@ mod picker_tests {
         let tasks = vec![task("one"), task("two"), task("three")];
         let mut picker = TaskPicker::new(Ok(tasks
             .iter()
-            .enumerate()
-            .map(|(i, t)| {
-                RecentTask::new(
-                    ("demo".into(), t.notice.task.clone()),
-                    i as u64 * 86_400_000,
-                )
-            })
+            .map(|t| RecentTask::new(("demo".into(), t.notice.task.clone())))
             .collect()));
         picker.sync(&tasks);
         for recent in [false, true] {
@@ -568,64 +579,18 @@ mod picker_tests {
     }
 
     #[test]
-    fn recent_boundaries_follow_tasks_and_selection_skips_separators() {
-        let day = 86_400_000;
-        let ages = [day - 1, day, 3 * day, 7 * day];
-        let mut picker = TaskPicker::new(Ok(ages
-            .into_iter()
-            .enumerate()
-            .map(|(i, age)| RecentTask::new(("demo".into(), format!("task{i}")), age))
-            .collect()));
-        let key = |code| KeyEvent::new(code, KeyModifiers::NONE);
-        picker.key(key(KeyCode::Tab), &[]);
-        picker.key(key(KeyCode::Down), &[]);
-        let mut terminal = Terminal::new(TestBackend::new(80, 20)).unwrap();
-        terminal
-            .draw(|frame| picker.draw(frame, &[], None))
-            .unwrap();
-        let buffer = terminal.backend().buffer();
-        let mut screen = String::new();
-        for y in 0..buffer.area.height {
-            let mut x = 0;
-            while x < buffer.area.width {
-                let symbol = buffer[(x, y)].symbol();
-                screen.push_str(symbol);
-                x += Line::from(symbol).width().max(1) as u16;
-            }
-            screen.push('\n');
-        }
-        let screen = screen.split_whitespace().collect::<Vec<_>>().join(" ");
-        let mut rest = screen.as_str();
-        for label in [
-            "task0",
-            "近一天",
-            "› demo task1",
-            "近三天",
-            "task2",
-            "近一周",
-            "更早",
-            "task3",
-        ] {
-            rest = rest
-                .split_once(label)
-                .unwrap_or_else(|| panic!("缺少 {label}: {screen}"))
-                .1;
-        }
-        assert!(
-            matches!(picker.key(key(KeyCode::Enter), &[]), PickerAction::Recent(_, task) if task == "task1")
-        );
-    }
-
-    #[test]
-    fn picker_centers_time_labels_and_reserves_status_column_on_resize() {
-        let key = ("long-project-name".into(), "长任务名称".repeat(10));
+    fn picker_keeps_status_and_unread_visible_on_resize() {
+        let key = ("long-project-name".to_owned(), "长任务名称".repeat(10));
+        let mut unread = task(&key.1);
+        unread.notice.project = key.0.clone();
+        unread.count = 2;
         let running = [key.clone()].into_iter().collect();
-        let mut picker = TaskPicker::new(Ok(vec![RecentTask::new(key, 0)]));
+        let mut picker = TaskPicker::new(Ok(vec![RecentTask::new(key)]));
         picker.key(KeyEvent::new(KeyCode::Tab, KeyModifiers::NONE), &[]);
         for width in [38, 65, 100] {
             let mut terminal = Terminal::new(TestBackend::new(width, 20)).unwrap();
             terminal
-                .draw(|frame| picker.draw(frame, &[], Some(&running)))
+                .draw(|frame| picker.draw(frame, std::slice::from_ref(&unread), Some(&running)))
                 .unwrap();
             let buf = terminal.backend().buffer();
             let pos = |symbol| {
@@ -637,29 +602,26 @@ mod picker_tests {
                     })
                     .unwrap()
             };
-            // 标题中也有「最近」，在分隔行核对宽度为六列的「近一天」。
-            let (_, y) = pos("天");
-            let start = (0..width)
-                .find(|&col| buf[(col, y)].symbol() == "近")
-                .unwrap();
-            assert!((i32::from(start) * 2 + 6 - i32::from(width)).abs() <= 1);
             assert_eq!(pos("C").0, pos("运").0);
             assert_eq!(pos("…").1, pos("运").1);
+            assert_eq!(pos("2").1, pos("运").1);
+            assert_eq!(buf[pos("2")].fg, Color::Yellow);
+            if width == 38 {
+                assert_eq!(pos("p").1, pos("运").1 + 1);
+            }
         }
     }
 
     #[test]
-    fn recent_running_status_keeps_cyan_on_both_row_backgrounds() {
+    fn recent_status_and_unread_keep_their_colors_on_both_row_backgrounds() {
         let tasks = vec![("demo".into(), "one".into()), ("demo".into(), "two".into())];
         let running = tasks.iter().cloned().collect();
-        let mut picker = TaskPicker::new(Ok(tasks
-            .into_iter()
-            .map(|key| RecentTask::new(key, 0))
-            .collect()));
+        let mut picker = TaskPicker::new(Ok(tasks.into_iter().map(RecentTask::new).collect()));
         picker.key(KeyEvent::new(KeyCode::Tab, KeyModifiers::NONE), &[]);
+        let unread = [task("one"), task("two")];
         let mut terminal = Terminal::new(TestBackend::new(80, 20)).unwrap();
         terminal
-            .draw(|frame| picker.draw(frame, &[], Some(&running)))
+            .draw(|frame| picker.draw(frame, &unread, Some(&running)))
             .unwrap();
         let cells = &terminal.backend().buffer().content;
         for symbol in ["运", "行", "中"] {
@@ -673,6 +635,20 @@ mod picker_tests {
                 [(Color::Cyan, Color::DarkGray), (Color::Cyan, Color::Black)]
             );
         }
+        let colors: Vec<_> = cells
+            .chunks(80)
+            .filter(|row| row.iter().any(|cell| cell.symbol() == "运"))
+            .flatten()
+            .filter(|cell| cell.symbol() == "1")
+            .map(|cell| (cell.fg, cell.bg))
+            .collect();
+        assert_eq!(
+            colors,
+            [
+                (Color::Yellow, Color::DarkGray),
+                (Color::Yellow, Color::Black)
+            ]
+        );
     }
 
     #[test]

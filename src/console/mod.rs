@@ -597,15 +597,9 @@ fn recent_tasks(
         }
     }
     tasks.sort();
-    let now: u64 = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)?
-        .as_millis()
-        .try_into()?;
     Ok(tasks
         .into_iter()
-        .map(|(std::cmp::Reverse(used), project, task)| {
-            RecentTask::new((project, task), now.saturating_sub(used))
-        })
+        .map(|(_, project, task)| RecentTask::new((project, task)))
         .collect())
 }
 
@@ -649,7 +643,7 @@ fn open_terminal(
             &target.window,
             |task| recent_tasks(registry, Some((&target.project, task))),
             |project, task| mark_unread(worker, registry, project, task),
-            |window, task, showing_recent| {
+            |window, task, picker_open| {
                 if recorded.as_deref() != Some(task) {
                     recorded = Some(task.to_owned());
                     usage_error = crate::core::record_use(registry, &target.project, task)
@@ -712,7 +706,7 @@ fn open_terminal(
                     chat_notification: app.chat_status.1,
                     notification: app.notifications.current().cloned(),
                     unread: app.notifications.tasks(),
-                    running: (showing_recent && ui::fresh_codex(&app.snapshot)).then(|| {
+                    running: (picker_open && ui::fresh_codex(&app.snapshot)).then(|| {
                         running_tasks
                             .get_or_insert_with(|| {
                                 std::sync::Arc::new(ui::running_tasks(&app.snapshot))
@@ -986,8 +980,8 @@ fn run_inner(
                     notice.draw(frame);
                 }
                 if let Some(picker) = &task_picker {
-                    let running = (picker.showing_recent() && ui::fresh_codex(&app.snapshot))
-                        .then(|| ui::running_tasks(&app.snapshot));
+                    let running =
+                        ui::fresh_codex(&app.snapshot).then(|| ui::running_tasks(&app.snapshot));
                     picker.draw(frame, &unread_tasks, running.as_ref());
                 }
             })?;
