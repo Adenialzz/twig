@@ -11,8 +11,9 @@ mod ui;
 use anyhow::{Context, Result, ensure};
 use crossterm::{
     event::{
-        self, DisableBracketedPaste, DisableMouseCapture, EnableMouseCapture, Event, KeyCode,
-        KeyEventKind, KeyModifiers, MouseButton, MouseEventKind,
+        self, DisableBracketedPaste, DisableFocusChange, DisableMouseCapture, EnableFocusChange,
+        EnableMouseCapture, Event, KeyCode, KeyEventKind, KeyModifiers, MouseButton,
+        MouseEventKind,
     },
     execute,
     terminal::{EnterAlternateScreen, LeaveAlternateScreen, disable_raw_mode, enable_raw_mode},
@@ -482,7 +483,12 @@ impl Screen {
     fn start() -> Result<Self> {
         enable_raw_mode()?;
         let mut screen = Self { active: true };
-        if let Err(e) = execute!(io::stdout(), EnterAlternateScreen, EnableMouseCapture) {
+        if let Err(e) = execute!(
+            io::stdout(),
+            EnterAlternateScreen,
+            EnableMouseCapture,
+            EnableFocusChange
+        ) {
             screen.restore()?;
             return Err(e.into());
         }
@@ -495,6 +501,7 @@ impl Screen {
             let screen = execute!(
                 io::stdout(),
                 DisableBracketedPaste,
+                DisableFocusChange,
                 DisableMouseCapture,
                 LeaveAlternateScreen,
                 crossterm::cursor::Show
@@ -747,7 +754,7 @@ fn open_terminal(
         .err()
         .map(|error| format!("终端已返回导航：{error:#}"))
         .or(usage_error);
-    execute!(io::stdout(), EnableMouseCapture)?;
+    execute!(io::stdout(), EnableMouseCapture, EnableFocusChange)?;
     terminal.clear()?;
     Ok(())
 }
@@ -775,6 +782,7 @@ fn run_mode(
         let _ = execute!(
             io::stdout(),
             DisableBracketedPaste,
+            DisableFocusChange,
             DisableMouseCapture,
             LeaveAlternateScreen,
             crossterm::cursor::Show
@@ -1083,21 +1091,25 @@ fn run_inner(
                         }
                     }
                     MouseEventKind::Up(MouseButton::Left) => {
-                        if let Some(selected) = &mut selection
-                            && selected.dragging
+                        if let Some(notice) =
+                            selection::finish_drag(&mut selection, Some((mouse.column, mouse.row)))
                         {
-                            selected.update(mouse.column, mouse.row);
-                            selected.dragging = false;
-                            let text = selected.text();
-                            if text.is_empty() {
-                                selection = None;
-                            } else {
-                                copy_notice = Some(twig_cli::clipboard::start(text));
-                            }
+                            copy_notice = Some(notice);
+                        }
+                    }
+                    MouseEventKind::Moved => {
+                        if let Some(notice) = selection::finish_drag(&mut selection, None) {
+                            copy_notice = Some(notice);
                         }
                     }
                     MouseEventKind::ScrollUp | MouseEventKind::ScrollDown => selection = None,
                     _ => {}
+                }
+                continue;
+            }
+            Event::FocusLost => {
+                if let Some(notice) = selection::finish_drag(&mut selection, None) {
+                    copy_notice = Some(notice);
                 }
                 continue;
             }
