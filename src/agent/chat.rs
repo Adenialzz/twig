@@ -2,7 +2,7 @@
 use super::{Binding, MessageSource, Store, rpc};
 mod render;
 mod view;
-use crate::console::selection::Selection;
+use crate::console::selection::{self, Selection};
 use anyhow::Result;
 use crossterm::{
     event::{
@@ -613,17 +613,15 @@ fn run_ui(
                     }
                 }
                 MouseEventKind::Up(MouseButton::Left) => {
-                    if let Some(selected) = &mut selection
-                        && selected.dragging
+                    if let Some(notice) =
+                        selection::finish_drag(&mut selection, Some((mouse.column, mouse.row)))
                     {
-                        selected.update(mouse.column, mouse.row);
-                        selected.dragging = false;
-                        let text = selected.text();
-                        if text.is_empty() {
-                            selection = None;
-                        } else {
-                            copy_notice = Some(twig_cli::clipboard::start(text));
-                        }
+                        copy_notice = Some(notice);
+                    }
+                }
+                MouseEventKind::Moved => {
+                    if let Some(notice) = selection::finish_drag(&mut selection, None) {
+                        copy_notice = Some(notice);
                     }
                 }
                 MouseEventKind::ScrollUp | MouseEventKind::ScrollDown
@@ -638,6 +636,11 @@ fn run_ui(
                 }
                 _ => {}
             },
+            Event::FocusLost => {
+                if let Some(notice) = selection::finish_drag(&mut selection, None) {
+                    copy_notice = Some(notice);
+                }
+            }
             Event::Paste(text) => {
                 selection = None;
                 let text: String = text

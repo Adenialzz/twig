@@ -228,6 +228,32 @@ impl Selection {
         }
         text
     }
+
+    pub fn finish_drag(&mut self, point: Option<(u16, u16)>) -> Option<String> {
+        if !self.dragging {
+            return None;
+        }
+        if let Some((x, y)) = point {
+            self.update(x, y);
+        }
+        self.dragging = false;
+        let text = self.text();
+        (!text.is_empty()).then_some(text)
+    }
+}
+
+pub(super) fn finish_drag(
+    selection: &mut Option<Selection>,
+    point: Option<(u16, u16)>,
+) -> Option<clipboard::Notice> {
+    let selected = selection.as_mut().filter(|s| s.dragging)?;
+    match selected.finish_drag(point) {
+        Some(text) => Some(clipboard::start(text)),
+        None => {
+            *selection = None;
+            None
+        }
+    }
 }
 
 #[cfg(test)]
@@ -333,5 +359,25 @@ mod tests {
         selection.start = (1, 7);
         selection.update(11, 3);
         assert_eq!(selection.text(), "中文e\u{301}\nnext");
+    }
+
+    #[test]
+    fn finish_drag_settles_without_override_when_point_is_omitted() {
+        let mut pane = Pane {
+            id: "%1".into(),
+            rect: Rect::new(0, 0, 12, 2),
+            active: true,
+            parser: TerminalState::new(2, 12, 0),
+            cursor: None,
+            cursor_style: crossterm::cursor::SetCursorStyle::DefaultUserShape,
+            scroll_offset: 0,
+            title: String::new(),
+        };
+        pane.parser.process(b"hello world");
+        let mut selection = Selection::new(&pane, 5, 0);
+        selection.update(0, 0);
+        assert_eq!(selection.finish_drag(None).as_deref(), Some("hello"));
+        assert!(!selection.dragging);
+        assert_eq!(selection.finish_drag(None), None);
     }
 }

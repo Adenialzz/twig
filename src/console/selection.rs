@@ -173,6 +173,18 @@ impl Selection {
         text
     }
 
+    pub fn finish_drag(&mut self, point: Option<(u16, u16)>) -> Option<String> {
+        if !self.dragging {
+            return None;
+        }
+        if let Some((x, y)) = point {
+            self.update(x, y);
+        }
+        self.dragging = false;
+        let text = self.text();
+        (!text.is_empty()).then_some(text)
+    }
+
     pub fn draw(&self, target: &mut Buffer) {
         for y in self.area.y..self.area.bottom() {
             let mut x = self.area.x;
@@ -187,6 +199,20 @@ impl Selection {
                 }
                 x += width;
             }
+        }
+    }
+}
+
+pub(crate) fn finish_drag(
+    selection: &mut Option<Selection>,
+    point: Option<(u16, u16)>,
+) -> Option<twig_cli::clipboard::Notice> {
+    let selected = selection.as_mut().filter(|s| s.dragging)?;
+    match selected.finish_drag(point) {
+        Some(text) => Some(twig_cli::clipboard::start(text)),
+        None => {
+            *selection = None;
+            None
         }
     }
 }
@@ -241,5 +267,21 @@ mod tests {
         assert_eq!(buffer[(2, 1)].symbol(), "中");
         assert!(buffer[(2, 1)].modifier.contains(Modifier::REVERSED));
         assert_eq!(buffer[(10, 1)].symbol(), " ");
+    }
+
+    #[test]
+    fn finish_drag_settles_without_override_when_point_is_omitted() {
+        let mut buffer = Buffer::empty(Rect::new(0, 0, 20, 4));
+        buffer.set_string(2, 1, "hello world", Style::default());
+        let area = Rect::new(2, 1, 15, 2);
+        let mut selection = Selection::new(&buffer, area, 7, 1);
+        selection.update(2, 1);
+        assert_eq!(selection.finish_drag(None).as_deref(), Some("hello"));
+        assert!(!selection.dragging);
+        assert_eq!(selection.finish_drag(None), None);
+
+        let mut empty = Selection::new(&buffer, area, 7, 1);
+        assert_eq!(empty.finish_drag(Some((7, 1))), None);
+        assert!(!empty.dragging);
     }
 }

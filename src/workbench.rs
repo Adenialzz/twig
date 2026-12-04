@@ -16,8 +16,9 @@ use alacritty_terminal::{
 use anyhow::{Context, Result, bail, ensure};
 use crossterm::{
     event::{
-        self, DisableBracketedPaste, DisableMouseCapture, EnableBracketedPaste, EnableMouseCapture,
-        Event, KeyCode, KeyModifiers, MouseButton, MouseEventKind,
+        self, DisableBracketedPaste, DisableFocusChange, DisableMouseCapture, EnableBracketedPaste,
+        EnableFocusChange, EnableMouseCapture, Event, KeyCode, KeyModifiers, MouseButton,
+        MouseEventKind,
     },
     execute,
     terminal::{EnterAlternateScreen, LeaveAlternateScreen, disable_raw_mode, enable_raw_mode},
@@ -784,7 +785,8 @@ impl Screen {
             io::stdout(),
             EnterAlternateScreen,
             EnableBracketedPaste,
-            EnableMouseCapture
+            EnableMouseCapture,
+            EnableFocusChange
         )?;
         Ok(screen)
     }
@@ -794,6 +796,7 @@ impl Drop for Screen {
         let _ = execute!(
             io::stdout(),
             DisableBracketedPaste,
+            DisableFocusChange,
             DisableMouseCapture,
             LeaveAlternateScreen,
             crossterm::cursor::Show
@@ -865,7 +868,12 @@ pub fn run(
             "不能在当前 tmux Session 内打开同一项目工作台；请从其他 Session 或 tmux 外运行 twig"
         );
     }
-    execute!(io::stdout(), EnableBracketedPaste, EnableMouseCapture)?;
+    execute!(
+        io::stdout(),
+        EnableBracketedPaste,
+        EnableMouseCapture,
+        EnableFocusChange
+    )?;
     let result = run_inner(
         terminal,
         Args {
@@ -877,7 +885,12 @@ pub fn run(
         &mut mark,
         &mut status,
     );
-    let restore = execute!(io::stdout(), DisableBracketedPaste, DisableMouseCapture);
+    let restore = execute!(
+        io::stdout(),
+        DisableBracketedPaste,
+        DisableFocusChange,
+        DisableMouseCapture
+    );
     let outcome = result?;
     restore?;
     Ok(outcome)
@@ -1134,17 +1147,8 @@ fn run_inner(
                     }
                     MouseEventKind::Up(MouseButton::Left) => {
                         drag = None;
-                        if let Some(selected) = &mut selection
-                            && selected.dragging
-                        {
-                            selected.update(x, y);
-                            selected.dragging = false;
-                            let text = selected.text();
-                            if text.is_empty() {
-                                selection = None;
-                            } else {
-                                copy_notice = Some(clipboard::start(text));
-                            }
+                        if let Some(notice) = selection::finish_drag(&mut selection, Some((x, y))) {
+                            copy_notice = Some(notice);
                         }
                     }
                     MouseEventKind::ScrollUp | MouseEventKind::ScrollDown => {
@@ -1177,9 +1181,21 @@ fn run_inner(
                         }
                     }
                     MouseEventKind::Moved => {
-                        dirty = false;
+                        let was_dragging =
+                            drag.take().is_some() || selection.as_ref().is_some_and(|s| s.dragging);
+                        if let Some(notice) = selection::finish_drag(&mut selection, None) {
+                            copy_notice = Some(notice);
+                        } else if !was_dragging {
+                            dirty = false;
+                        }
                     }
                     _ => {}
+                }
+            }
+            Event::FocusLost => {
+                drag = None;
+                if let Some(notice) = selection::finish_drag(&mut selection, None) {
+                    copy_notice = Some(notice);
                 }
             }
             Event::Paste(text) => {
