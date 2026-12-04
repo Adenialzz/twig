@@ -314,6 +314,7 @@ mod tests {
                         thread: "claude:session:one".into(),
                         task: Some(Completion {
                             claude: Some(state),
+                            antigravity: false,
                             message: false,
                             project: "demo".into(),
                             task: "work".into(),

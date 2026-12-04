@@ -30,9 +30,30 @@ impl ClaudeState {
     }
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum AntigravityState {
+    Busy,
+    Idle,
+    Failed,
+    Stopped,
+}
+
+impl AntigravityState {
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Busy => "运行中",
+            Self::Idle => "空闲",
+            Self::Failed => "失败",
+            Self::Stopped => "已停止",
+        }
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct CompletionNotice {
     pub claude: Option<ClaudeState>,
+    pub antigravity: bool,
     pub message: bool,
     pub project: String,
     pub task: String,
@@ -59,6 +80,8 @@ pub fn draw(frame: &mut Frame, notice: &CompletionNotice) {
         frame,
         if let Some(title) = &title {
             title
+        } else if notice.antigravity {
+            " ✓ Antigravity 本轮已完成 "
         } else if notice.message {
             " Agent 收到新消息 "
         } else {
@@ -130,6 +153,7 @@ mod tests {
                         frame,
                         &CompletionNotice {
                             claude: None,
+                            antigravity: false,
                             message: false,
                             project: "demo".into(),
                             task: "notify".into(),
@@ -668,6 +692,7 @@ mod picker_tests {
         UnreadTask {
             notice: CompletionNotice {
                 claude: None,
+                antigravity: false,
                 message: false,
                 project: "demo".into(),
                 task: name.into(),

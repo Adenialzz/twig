@@ -116,6 +116,28 @@ twig --config ./config.toml    # 使用指定登记表
 
 提醒复用浮动卡片、未读计数、`Ctrl-W f` 跳转和 `Ctrl-W u` 未读列表，正在查看的任务静默，进入对应任务清除未读。已记录未读跨重启保留，旧卡片不重播。提醒不表示任务验收完成；两次查询之间的完整轮次可能漏报，交互会话转为空闲也可能来自中断，离线期间不补查轮次。无需 SDK 或 hook，也不提供 Claude 主控、消息正文读取或飞书转发。
 
+### Antigravity 状态与提醒
+
+Antigravity (`agy`) 通过官方 `hooks.json` 生命周期钩子向 Twig 上报会话状态与轮次完成事件。你可以运行仓库内置脚本自动合并写入配置：
+
+```sh
+./scripts/install-agy-hooks.sh
+```
+
+也可以手动在 `~/.gemini/config/hooks.json` 中加入以下内容（不会影响已有其他 hook）：
+
+```json
+{
+  "twig-status": {
+    "SessionStart": [{ "type": "command", "command": "twig agy-hook", "timeout": 5 }],
+    "PreInvocation": [{ "type": "command", "command": "twig agy-hook", "timeout": 5 }],
+    "Stop": [{ "type": "command", "command": "twig agy-hook", "timeout": 5 }]
+  }
+}
+```
+
+配置后，Console 的任务列表（`Agy` 列 / 窄屏 `Agent` 列）、左下全局监控、任务详情与未读提醒（`✓ Antigravity 本轮已完成`）均会自动展示关联的 Antigravity 会话；Twig 刷新时也会核对对应进程存活，异常退出的会话不会残留为「运行中」。
+
 ### 导航页选中复制
 
 项目、任务、会话列表、详情内容、全局 Codex 监控及窗口最底部的 Codex 状态/错误信息行都支持左键拖选、双击选词和三击选当前显示行，松开后自动复制，并在右下角显示「已复制 N chars」或「已请求复制 N chars」，3 秒后消失。选区限定在起始区域的内容内，不包含边框或相邻列表；底部状态行是独立选区，选中时固定该行，清除选区后显示最新状态；中文、组合字符和跨行选择按屏幕显示复制。

@@ -44,6 +44,8 @@ impl Deliveries {
 pub struct Completion {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub claude: Option<twig_cli::notification::ClaudeState>,
+    #[serde(default)]
+    pub antigravity: bool,
     pub message: bool,
     pub project: String,
     pub path: PathBuf,
@@ -53,6 +55,7 @@ pub struct Completion {
 struct Unread {
     task: UnreadTask,
     claude_count: usize,
+    antigravity_count: usize,
     manual: bool,
     latest: u64,
 }
@@ -100,6 +103,7 @@ impl Notifications {
         self.sequence += 1;
         let notice = CompletionNotice {
             claude: event.claude,
+            antigravity: event.antigravity,
             message: event.message,
             project: event.project.clone(),
             task: event.task,
@@ -113,11 +117,13 @@ impl Notifications {
                     count: 0,
                 },
                 claude_count: 0,
+                antigravity_count: 0,
                 manual: false,
                 latest: self.sequence,
             });
         unread.task.count += 1;
         unread.claude_count += usize::from(event.claude.is_some());
+        unread.antigravity_count += usize::from(event.antigravity);
         unread.latest = self.sequence;
         unread.manual |= manual;
         notice
@@ -175,9 +181,20 @@ impl Notifications {
                 if claude {
                     unread.claude_count
                 } else {
-                    unread.task.count - unread.claude_count - usize::from(unread.manual)
+                    unread.task.count
+                        - unread.claude_count
+                        - unread.antigravity_count
+                        - usize::from(unread.manual)
                 }
             })
+            .sum()
+    }
+
+    pub fn antigravity_count(&self, project: &str, path: Option<&Path>) -> usize {
+        self.unread
+            .iter()
+            .filter(|((p, task), _)| p == project && path.is_none_or(|path| path == task))
+            .map(|(_, unread)| unread.antigravity_count)
             .sum()
     }
 
@@ -206,6 +223,7 @@ mod tests {
                 thread: index.to_string(),
                 task: Some(Completion {
                     claude,
+                    antigravity: false,
                     message: index == 2,
                     project: "demo".into(),
                     task: "work".into(),
@@ -233,6 +251,23 @@ mod tests {
         notices.read("demo", Path::new("/work"));
         assert_eq!(notices.source_count("demo", None, false), 0);
         assert_eq!(notices.source_count("demo", None, true), 0);
+        assert_eq!(notices.antigravity_count("demo", None), 0);
+
+        notices.receive(
+            Completion {
+                claude: None,
+                antigravity: true,
+                message: false,
+                project: "demo".into(),
+                path: "/work".into(),
+                task: "work".into(),
+            },
+            None,
+        );
+        assert_eq!(notices.count("demo", None), 1);
+        assert_eq!(notices.source_count("demo", None, false), 0);
+        assert_eq!(notices.source_count("demo", None, true), 0);
+        assert_eq!(notices.antigravity_count("demo", None), 1);
     }
 
     #[test]
@@ -242,6 +277,7 @@ mod tests {
             notices.receive(
                 Completion {
                     claude: None,
+                    antigravity: false,
                     message: false,
                     project: project.into(),
                     path: format!("/{project}/{task}").into(),
@@ -278,6 +314,7 @@ mod tests {
             notices.receive(
                 Completion {
                     claude: None,
+                    antigravity: false,
                     message: false,
                     project: project.into(),
                     path: format!("/{project}/{task}").into(),
@@ -308,6 +345,7 @@ mod tests {
                     Completion {
                         message,
                         claude: None,
+                        antigravity: false,
                         project: "demo".into(),
                         task: "work".into(),
                         path: "/work".into(),
@@ -334,6 +372,7 @@ mod tests {
             notices.receive(
                 Completion {
                     claude: None,
+                    antigravity: false,
                     message: false,
                     project: "demo".into(),
                     path: format!("/{task}").into(),
@@ -372,6 +411,7 @@ mod visibility_tests {
             notices.receive(
                 Completion {
                     claude: None,
+                    antigravity: false,
                     message: false,
                     project: "demo".into(),
                     path: "/task".into(),
@@ -582,6 +622,7 @@ mod delivery_tests {
                 tasks.receive(
                     Completion {
                         claude: None,
+                        antigravity: false,
                         message: true,
                         project: project.clone(),
                         task: task.clone(),
@@ -602,6 +643,7 @@ mod delivery_tests {
         tasks.receive(
             Completion {
                 claude: None,
+                antigravity: false,
                 message: true,
                 project: "demo".into(),
                 task: "work".into(),
