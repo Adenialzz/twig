@@ -95,6 +95,20 @@ pub fn state_path(registry: &Path) -> Result<PathBuf> {
     )
 }
 
+pub fn cursor_path(registry: &Path) -> Result<PathBuf> {
+    let parent = registry.parent().context("登记表无父目录")?;
+    Ok(
+        if registry.file_name().is_some_and(|n| n == "config.toml") {
+            parent.join("antigravity-cursor.json")
+        } else {
+            parent.join("antigravity").join(format!(
+                "{}.cursor.json",
+                crate::config::repository_id(registry)
+            ))
+        },
+    )
+}
+
 fn lock_path(path: &Path) -> PathBuf {
     path.with_extension("lock")
 }
@@ -173,24 +187,54 @@ fn is_shell_comm(comm: &str) -> bool {
     matches!(comm, "sh" | "bash" | "dash" | "zsh" | "fish")
 }
 
-/// 跳过 `sh -c` 壳进程，尽量定位到长期运行的宿主进程 PID 及启动时间。
-/// 非 Linux 环境无 `/proc`，不记录短命壳进程 PID，避免误判会话已退出。
-fn detect_host_process() -> (Option<u32>, Option<u64>) {
-    if !cfg!(target_os = "linux") {
-        return (None, None);
+#[cfg(not(target_os = "linux"))]
+fn ps_ppid_and_comm(pid: u32) -> Option<(u32, String)> {
+    let output = std::process::Command::new("ps")
+        .args(["-o", "ppid=,comm=", "-p", &pid.to_string()])
+        .output()
+        .ok()?;
+    if !output.status.success() {
+        return None;
     }
+    let line = String::from_utf8_lossy(&output.stdout);
+    let mut parts = line.trim().splitn(2, char::is_whitespace);
+    let ppid = parts.next()?.trim().parse().ok()?;
+    let comm_raw = parts.next()?.trim();
+    let comm = Path::new(comm_raw)
+        .file_name()
+        .and_then(|name| name.to_str())
+        .unwrap_or(comm_raw)
+        .to_owned();
+    Some((ppid, comm))
+}
+
+/// 跳过 `sh -c` 壳进程，尽量定位到长期运行的宿主进程 PID 及启动时间。
+fn detect_host_process() -> (Option<u32>, Option<u64>) {
     let mut pid = std::os::unix::process::parent_id();
     for _ in 0..4 {
         if pid <= 1 {
             break;
         }
-        let Some((ppid, comm, starttime)) = proc_stat(pid) else {
-            return (None, None);
-        };
-        if !is_shell_comm(&comm) {
-            return (Some(pid), Some(starttime));
+        #[cfg(target_os = "linux")]
+        {
+            let Some((ppid, comm, starttime)) = proc_stat(pid) else {
+                return (None, None);
+            };
+            if !is_shell_comm(&comm) {
+                return (Some(pid), Some(starttime));
+            }
+            pid = ppid;
         }
-        pid = ppid;
+        #[cfg(not(target_os = "linux"))]
+        {
+            let Some((ppid, comm)) = ps_ppid_and_comm(pid) else {
+                return (None, None);
+            };
+            if !is_shell_comm(&comm) {
+                return (Some(pid), None);
+            }
+            pid = ppid;
+        }
     }
     (None, None)
 }
@@ -323,16 +367,57 @@ fn query_path(
 
 #[derive(Default)]
 pub struct Observer {
-    previous: BTreeMap<String, u64>,
+    path: Option<PathBuf>,
+    previous: BTreeMap<String, (u64, u64)>,
 }
 
 impl Observer {
-    pub fn reset(&mut self) {
-        self.previous.clear();
+    pub fn load(registry: &Path) -> Result<Self> {
+        Self::with_path(cursor_path(registry)?)
+    }
+
+    fn with_path(path: PathBuf) -> Result<Self> {
+        let previous = match fs::read_to_string(&path) {
+            Ok(text) => serde_json::from_str(&text)
+                .with_context(|| format!("Antigravity 水位文件格式错误：{}", path.display()))?,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => BTreeMap::new(),
+            Err(error) => {
+                return Err(error).with_context(|| format!("读取失败：{}", path.display()));
+            }
+        };
+        Ok(Self {
+            path: Some(path),
+            previous,
+        })
+    }
+
+    fn save(&self) -> Result<()> {
+        let Some(path) = &self.path else {
+            return Ok(());
+        };
+        if let Some(parent) = path.parent() {
+            fs::create_dir_all(parent)?;
+        }
+        let parent = path.parent().context("水位文件无父目录")?;
+        let name = path
+            .file_name()
+            .and_then(|n| n.to_str())
+            .context("水位文件名无效")?;
+        let tmp = parent.join(format!(".{name}.{}.tmp", std::process::id()));
+        let mut file = OpenOptions::new()
+            .create(true)
+            .write(true)
+            .truncate(true)
+            .mode(0o600)
+            .open(&tmp)?;
+        file.write_all(serde_json::to_string_pretty(&self.previous)?.as_bytes())?;
+        file.sync_all()?;
+        fs::rename(&tmp, path)?;
+        Ok(())
     }
 
     /// 首次发现会话时建立基线，不把历史轮次通知为新完成。
-    /// 写入成功后才推进本地完成序号水位，失败时下轮重试相同事件 ID。
+    /// 逐个处理新增序号并在每条成功持久化后推进水位，保存失败时保留已成功进度。
     pub fn observe(
         &mut self,
         sessions: &[Session],
@@ -342,19 +427,46 @@ impl Observer {
             .iter()
             .map(|session| session.conversation_id.as_str())
             .collect();
+        let before_len = self.previous.len();
         self.previous.retain(|id, _| present.contains(id.as_str()));
+        let mut dirty = self.previous.len() != before_len;
+        let mut pending_err = None;
         for session in sessions {
-            if let Some(before) = self.previous.get(&session.conversation_id).copied()
-                && session.completed_seq > before
-            {
-                let event_id = format!(
-                    "agy:{}:{}:{}",
-                    session.conversation_id, session.started_at, session.completed_seq
-                );
-                emit(session, &event_id)?;
+            let entry = (session.started_at, session.completed_seq);
+            match self.previous.get(&session.conversation_id).copied() {
+                Some((started_at, before_seq))
+                    if started_at == session.started_at && session.completed_seq > before_seq =>
+                {
+                    for seq in (before_seq + 1)..=session.completed_seq {
+                        let event_id = format!(
+                            "agy:{}:{}:{seq}",
+                            session.conversation_id, session.started_at
+                        );
+                        if let Err(error) = emit(session, &event_id) {
+                            pending_err = Some(error);
+                            break;
+                        }
+                        self.previous
+                            .insert(session.conversation_id.clone(), (session.started_at, seq));
+                        dirty = true;
+                    }
+                    if pending_err.is_some() {
+                        break;
+                    }
+                }
+                Some((started_at, before_seq))
+                    if started_at == session.started_at && before_seq == session.completed_seq => {}
+                _ => {
+                    self.previous.insert(session.conversation_id.clone(), entry);
+                    dirty = true;
+                }
             }
-            self.previous
-                .insert(session.conversation_id.clone(), session.completed_seq);
+        }
+        if dirty {
+            self.save()?;
+        }
+        if let Some(error) = pending_err {
+            return Err(error);
         }
         Ok(())
     }
@@ -425,8 +537,10 @@ mod tests {
     }
 
     #[test]
-    fn observer_establishes_baseline_and_emits_only_new_completions() {
-        let mut observer = Observer::default();
+    fn observer_establishes_baseline_persists_cursor_and_emits_every_new_seq() {
+        let dir = tempfile::tempdir().unwrap();
+        let cursor = dir.path().join("cursor.json");
+        let mut observer = Observer::with_path(cursor.clone()).unwrap();
         let mut s = Session {
             conversation_id: "c1".into(),
             cwd: "/tmp/work".into(),
@@ -447,25 +561,39 @@ mod tests {
             .unwrap();
         assert!(emitted.is_empty(), "首次发现应只建立基线");
 
-        s.completed_seq = 4;
-        observer
+        // 模拟后台重启期间连续完成 2 轮（3 -> 5）
+        s.completed_seq = 5;
+        let mut restarted = Observer::with_path(cursor.clone()).unwrap();
+        restarted
             .observe(&[s.clone()], |_, id| {
                 emitted.push(id.to_owned());
                 Ok(())
             })
             .unwrap();
-        assert_eq!(emitted, vec!["agy:c1:1:4"]);
+        assert_eq!(emitted, vec!["agy:c1:1:4", "agy:c1:1:5"]);
 
-        // 发射失败时不应推进基线，下轮可重试相同事件 ID
-        s.completed_seq = 5;
-        let err = observer.observe(&[s.clone()], |_, _| anyhow::bail!("disk full"));
+        // 连续增长 5 -> 7 时，若第 7 条失败，应保留第 6 条进度，下次仅重试第 7 条
+        s.completed_seq = 7;
+        let err = restarted.observe(&[s.clone()], |_, id| {
+            if id.ends_with(":7") {
+                anyhow::bail!("disk full");
+            }
+            emitted.push(id.to_owned());
+            Ok(())
+        });
         assert!(err.is_err());
-        observer
+        assert_eq!(emitted, vec!["agy:c1:1:4", "agy:c1:1:5", "agy:c1:1:6"]);
+
+        let mut after_restart = Observer::with_path(cursor).unwrap();
+        after_restart
             .observe(&[s], |_, id| {
                 emitted.push(id.to_owned());
                 Ok(())
             })
             .unwrap();
-        assert_eq!(emitted, vec!["agy:c1:1:4", "agy:c1:1:5"]);
+        assert_eq!(
+            emitted,
+            vec!["agy:c1:1:4", "agy:c1:1:5", "agy:c1:1:6", "agy:c1:1:7"]
+        );
     }
 }

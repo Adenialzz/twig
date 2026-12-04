@@ -932,7 +932,14 @@ fn collect(
     let mut claude_interval = 5;
     let mut claude_observer = crate::claude::Observer::default();
     let mut antigravity_at = None;
-    let mut antigravity_observer = crate::antigravity::Observer::default();
+    let mut antigravity_observer = match crate::antigravity::Observer::load(&registry) {
+        Ok(observer) => Some(observer),
+        Err(error) => {
+            snapshot.antigravity_notification_error =
+                Some(format!("Antigravity 水位读取失败：{error:#}"));
+            None
+        }
+    };
     let mut retry_at = None;
     let mut retry_delay = 2;
     let mut handled_refresh = 0;
@@ -1036,39 +1043,52 @@ fn collect(
                         })
                         .cloned()
                         .collect();
-                    let result = antigravity_observer.observe(&relevant, |session, id| {
-                        let (project, path) = &snapshot.antigravity_associations[&session.key()];
-                        let task = snapshot
-                            .repos
-                            .iter()
-                            .find(|repo| &repo.name == project)
-                            .and_then(|repo| repo.tasks.iter().find(|task| &task.path == path))
-                            .context("Antigravity 关联的任务已不在快照中")?;
-                        inbox.record(
-                            InboxEvent {
-                                id: id.into(),
-                                thread: session.key(),
-                                task: Some(Completion {
-                                    claude: None,
-                                    antigravity: true,
-                                    message: false,
-                                    project: project.clone(),
-                                    task: task.name.clone(),
-                                    path: path.clone(),
-                                }),
-                            },
-                            false,
-                        )
-                    });
-                    snapshot.antigravity_error = None;
-                    snapshot.antigravity_notification_error = result
-                        .err()
-                        .map(|error| format!("Antigravity 提醒保存失败：{error:#}"));
-                    snapshot.antigravity_checked = Some(Instant::now());
+                    if antigravity_observer.is_none() {
+                        match crate::antigravity::Observer::load(&registry) {
+                            Ok(observer) => antigravity_observer = Some(observer),
+                            Err(error) => {
+                                snapshot.antigravity_error = None;
+                                snapshot.antigravity_notification_error =
+                                    Some(format!("Antigravity 水位读取失败：{error:#}"));
+                                snapshot.antigravity_checked = Some(Instant::now());
+                            }
+                        }
+                    }
+                    if let Some(observer) = antigravity_observer.as_mut() {
+                        let result = observer.observe(&relevant, |session, id| {
+                            let (project, path) =
+                                &snapshot.antigravity_associations[&session.key()];
+                            let task = snapshot
+                                .repos
+                                .iter()
+                                .find(|repo| &repo.name == project)
+                                .and_then(|repo| repo.tasks.iter().find(|task| &task.path == path))
+                                .context("Antigravity 关联的任务已不在快照中")?;
+                            inbox.record(
+                                InboxEvent {
+                                    id: id.into(),
+                                    thread: session.key(),
+                                    task: Some(Completion {
+                                        claude: None,
+                                        antigravity: true,
+                                        message: false,
+                                        project: project.clone(),
+                                        task: task.name.clone(),
+                                        path: path.clone(),
+                                    }),
+                                },
+                                false,
+                            )
+                        });
+                        snapshot.antigravity_error = None;
+                        snapshot.antigravity_notification_error = result
+                            .err()
+                            .map(|error| format!("Antigravity 提醒保存失败：{error:#}"));
+                        snapshot.antigravity_checked = Some(Instant::now());
+                    }
                 }
                 Err(error) => {
                     snapshot.antigravity_error = Some(format!("{error:#}"));
-                    antigravity_observer.reset();
                 }
             }
             antigravity_at = Some(Instant::now());
