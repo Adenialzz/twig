@@ -275,13 +275,22 @@ pub fn handle_hook(registry: &Path, input: &str) -> Result<()> {
         "Antigravity Hook 返回了非绝对工作目录"
     );
     let path = state_path(registry)?;
+    let cursor = cursor_path(registry)?;
     let now = now_secs();
     let (pid, pid_starttime) = detect_host_process();
-    apply_hook(&path, payload, now, pid, pid_starttime)
+    apply_hook(&path, Some(&cursor), payload, now, pid, pid_starttime)
+}
+
+fn load_cursor(path: &Path) -> BTreeMap<String, (u64, u64)> {
+    fs::read_to_string(path)
+        .ok()
+        .and_then(|text| serde_json::from_str(&text).ok())
+        .unwrap_or_default()
 }
 
 fn apply_hook(
     path: &Path,
+    cursor: Option<&Path>,
     payload: HookPayload,
     now: u64,
     pid: Option<u32>,
@@ -289,12 +298,34 @@ fn apply_hook(
 ) -> Result<()> {
     with_lock(path, || {
         let mut data = load_data(path)?;
-        // 清理已退出且超过 5 分钟的过期记录，避免文件无限增长。
+        let need_cursor = data.sessions.values().any(|session| {
+            session.completed_seq > 0
+                && now.saturating_sub(session.updated_at) >= 300
+                && session
+                    .pid
+                    .is_some_and(|pid| !is_process_alive(pid, session.pid_starttime))
+        });
+        let observed = if need_cursor {
+            cursor.map(load_cursor).unwrap_or_default()
+        } else {
+            BTreeMap::new()
+        };
+        // 清理已退出超过 5 分钟且无未消费完成序号的过期记录，避免文件无限增长。
         data.sessions.retain(|_, session| {
             let dead = session
                 .pid
                 .is_some_and(|pid| !is_process_alive(pid, session.pid_starttime));
-            !dead || now.saturating_sub(session.updated_at) < 300
+            if !dead || now.saturating_sub(session.updated_at) < 300 {
+                return true;
+            }
+            if session.completed_seq == 0 {
+                return false;
+            }
+            !observed
+                .get(&session.conversation_id)
+                .is_some_and(|&(started_at, seq)| {
+                    started_at == session.started_at && seq >= session.completed_seq
+                })
         });
         let entry = data
             .sessions
@@ -369,6 +400,7 @@ fn query_path(
 pub struct Observer {
     path: Option<PathBuf>,
     previous: BTreeMap<String, (u64, u64)>,
+    dirty: bool,
 }
 
 impl Observer {
@@ -388,6 +420,7 @@ impl Observer {
         Ok(Self {
             path: Some(path),
             previous,
+            dirty: false,
         })
     }
 
@@ -429,7 +462,7 @@ impl Observer {
             .collect();
         let before_len = self.previous.len();
         self.previous.retain(|id, _| present.contains(id.as_str()));
-        let mut dirty = self.previous.len() != before_len;
+        self.dirty |= self.previous.len() != before_len;
         let mut pending_err = None;
         for session in sessions {
             let entry = (session.started_at, session.completed_seq);
@@ -448,7 +481,7 @@ impl Observer {
                         }
                         self.previous
                             .insert(session.conversation_id.clone(), (session.started_at, seq));
-                        dirty = true;
+                        self.dirty = true;
                     }
                     if pending_err.is_some() {
                         break;
@@ -458,12 +491,13 @@ impl Observer {
                     if started_at == session.started_at && before_seq == session.completed_seq => {}
                 _ => {
                     self.previous.insert(session.conversation_id.clone(), entry);
-                    dirty = true;
+                    self.dirty = true;
                 }
             }
         }
-        if dirty {
+        if self.dirty {
             self.save()?;
+            self.dirty = false;
         }
         if let Some(error) = pending_err {
             return Err(error);
@@ -492,9 +526,11 @@ mod tests {
     fn hook_lifecycle_updates_status_and_completed_seq() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("antigravity.json");
+        let cursor = dir.path().join("antigravity-cursor.json");
 
         apply_hook(
             &path,
+            Some(&cursor),
             serde_json::from_str(&hook_json("c1", "SessionStart", None)).unwrap(),
             10,
             Some(1234),
@@ -509,6 +545,7 @@ mod tests {
 
         apply_hook(
             &path,
+            Some(&cursor),
             serde_json::from_str(&hook_json("c1", "PreInvocation", None)).unwrap(),
             11,
             Some(1234),
@@ -520,6 +557,7 @@ mod tests {
 
         apply_hook(
             &path,
+            Some(&cursor),
             serde_json::from_str(&hook_json("c1", "Stop", Some("NO_TOOL_CALL"))).unwrap(),
             12,
             Some(1234),
@@ -534,6 +572,35 @@ mod tests {
         let sessions = query_path(&path, |_, _| false).unwrap();
         assert_eq!(sessions[0].status, AntigravityState::Stopped);
         assert_eq!(sessions[0].completed_seq, 1);
+
+        // 超过 5 分钟后若尚未被消费，新 hook 不应删除 c1
+        apply_hook(
+            &path,
+            Some(&cursor),
+            serde_json::from_str(&hook_json("c2", "SessionStart", None)).unwrap(),
+            400,
+            Some(u32::MAX),
+            Some(1),
+        )
+        .unwrap();
+        let sessions = query_path(&path, |_, _| true).unwrap();
+        assert!(sessions.iter().any(|s| s.conversation_id == "c1"));
+
+        // 消费水位写入后再触发新 hook，已退出的 c1 应被清理
+        let mut observed = BTreeMap::new();
+        observed.insert("c1".to_owned(), (10_u64, 1_u64));
+        fs::write(&cursor, serde_json::to_string(&observed).unwrap()).unwrap();
+        apply_hook(
+            &path,
+            Some(&cursor),
+            serde_json::from_str(&hook_json("c2", "Stop", Some("NO_TOOL_CALL"))).unwrap(),
+            401,
+            Some(u32::MAX),
+            Some(1),
+        )
+        .unwrap();
+        let sessions = query_path(&path, |_, _| true).unwrap();
+        assert!(!sessions.iter().any(|s| s.conversation_id == "c1"));
     }
 
     #[test]
@@ -586,7 +653,7 @@ mod tests {
 
         let mut after_restart = Observer::with_path(cursor).unwrap();
         after_restart
-            .observe(&[s], |_, id| {
+            .observe(&[s.clone()], |_, id| {
                 emitted.push(id.to_owned());
                 Ok(())
             })
@@ -595,5 +662,25 @@ mod tests {
             emitted,
             vec!["agy:c1:1:4", "agy:c1:1:5", "agy:c1:1:6", "agy:c1:1:7"]
         );
+
+        // save() 失败后应保留 dirty，后续即使序号未变也继续重试持久化
+        let bad_path = dir.path().join("blocked");
+        fs::create_dir(&bad_path).unwrap();
+        let mut failing = Observer::with_path(bad_path.join("sub").join("cursor.json")).unwrap();
+        // 把目标路径的父目录替换成普通文件以制造 save() 失败
+        let file_parent = dir.path().join("as_file");
+        fs::write(&file_parent, "not a dir").unwrap();
+        failing.path = Some(file_parent.join("cursor.json"));
+        assert!(
+            failing
+                .observe(std::slice::from_ref(&s), |_, _| Ok(()))
+                .is_err()
+        );
+        assert!(failing.dirty);
+        let recovered = dir.path().join("recovered.json");
+        failing.path = Some(recovered.clone());
+        failing.observe(&[s], |_, _| Ok(())).unwrap();
+        assert!(!failing.dirty);
+        assert!(recovered.is_file());
     }
 }
