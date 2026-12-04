@@ -47,7 +47,8 @@ impl Selection {
             "capture-pane -p -e -N -T -F -S - -E - -t {}",
             self.pane
         ))?;
-        let mut parser = TerminalState::new(1, self.rect.width, 0);
+        let width = usize::from(self.rect.width);
+        let mut parser = row_parser(width);
         let mut cells = Vec::with_capacity(rows.len());
         self.wrapped.clear();
         self.lengths.clear();
@@ -58,16 +59,9 @@ impl Selection {
                 .context("Pane 历史缺少行标记")?;
             self.wrapped.push(row[..split].contains(&b'W'));
             let row = &row[split + 1..];
-            parser.process(b"\r\x1b[2K");
-            parser.process(row);
-            let cursor = &parser.term.grid().cursor;
-            self.lengths
-                .push(cursor.point.column.0 + usize::from(cursor.input_needs_wrap));
-            cells.push(
-                (0..self.rect.width)
-                    .map(|x| parser.cell(0, x).clone())
-                    .collect(),
-            );
+            let (row_cells, len) = parser.parse_row_cells(row, width);
+            self.lengths.push(len);
+            cells.push(row_cells);
         }
         let bottom = cells.len().saturating_sub(usize::from(self.rect.height));
         self.view_top = bottom.saturating_sub(offset);

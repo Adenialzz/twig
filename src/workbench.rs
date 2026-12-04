@@ -40,6 +40,7 @@ use std::{
     thread,
     time::{Duration, Instant},
 };
+use unicode_width::UnicodeWidthStr;
 
 struct Args {
     socket: Option<PathBuf>,
@@ -383,6 +384,19 @@ impl TerminalState {
     fn cell(&self, row: u16, col: u16) -> &Cell {
         &self.term.grid()[Point::new(Line(i32::from(row)), Column(col.into()))]
     }
+    /// 在足够宽的单行缓冲中解析 `capture-pane` 行，并按显示宽度对齐占格，
+    /// 避免 tmux / alacritty_terminal / ratatui 对 VS16 与 ZWJ 序列宽度判断不一致导致错位或误折行。
+    fn parse_row_cells(&mut self, bytes: &[u8], width: usize) -> (Vec<Cell>, usize) {
+        self.process(b"\r\x1b[2K");
+        self.process(bytes);
+        let cols = self.term.columns();
+        let cursor = &self.term.grid().cursor;
+        let raw_len = (cursor.point.column.0 + usize::from(cursor.input_needs_wrap)).min(cols);
+        let raw = (0..cols)
+            .map(|x| self.cell(0, x as u16).clone())
+            .collect::<Vec<_>>();
+        normalize_row_cells(&raw, raw_len, width)
+    }
     #[cfg(test)]
     fn text(&self) -> String {
         (0..self.term.screen_lines())
@@ -419,12 +433,126 @@ fn reload(client: &mut Client) -> Result<Vec<Pane>> {
     Ok(panes)
 }
 
-fn feed_rows(parser: &mut TerminalState, rows: &[Vec<u8>]) {
-    for (index, row) in rows.iter().enumerate() {
-        if index != 0 {
-            parser.process(b"\r\n");
+fn row_parser(width: usize) -> TerminalState {
+    // 预留额外列宽，避免 ZWJ 序列在合并前提前触及右边界而折行或截断。
+    let cols = width.saturating_mul(2).max(256).min(u16::MAX as usize) as u16;
+    TerminalState::new(1, cols, 0)
+}
+
+fn cell_symbol(cell: &Cell) -> String {
+    let mut symbol = cell.c.to_string();
+    if let Some(extra) = cell.zerowidth() {
+        symbol.extend(extra);
+    }
+    symbol
+}
+
+fn normalize_row_cells(raw: &[Cell], raw_len: usize, width: usize) -> (Vec<Cell>, usize) {
+    if width == 0 {
+        return (Vec::new(), 0);
+    }
+    let scan_end = raw
+        .iter()
+        .rposition(|cell| {
+            cell.c != ' '
+                || cell.zerowidth().is_some()
+                || cell.fg
+                    != AnsiColor::Named(alacritty_terminal::vte::ansi::NamedColor::Foreground)
+                || cell.bg
+                    != AnsiColor::Named(alacritty_terminal::vte::ansi::NamedColor::Background)
+                || !cell.flags.is_empty()
+        })
+        .map_or(0, |idx| idx + 1)
+        .max(raw_len);
+    let mut normalized = Vec::with_capacity(width);
+    let mut logical_len = 0;
+    let mut i = 0;
+    while i < scan_end && normalized.len() < width {
+        let mut cell = raw[i].clone();
+        let mut next_i = i + if cell.flags.contains(Flags::WIDE_CHAR) {
+            2
+        } else {
+            1
+        };
+        if cell.flags.contains(Flags::WIDE_CHAR_SPACER) {
+            i += 1;
+            continue;
         }
-        parser.process(row);
+        // 合并 ZWJ (`\u{200d}`) 序列与肤色修饰符，使其整体保持为单个 2 列字素而不被拆成多格。
+        while next_i < scan_end {
+            let next = &raw[next_i];
+            if next.flags.contains(Flags::WIDE_CHAR_SPACER) {
+                next_i += 1;
+                continue;
+            }
+            let is_zwj_join = cell
+                .zerowidth()
+                .is_some_and(|zw| zw.last() == Some(&'\u{200d}'));
+            let is_skin_tone = ('\u{1f3fb}'..='\u{1f3ff}').contains(&next.c) && cell.c != ' ';
+            if !is_zwj_join && !is_skin_tone {
+                break;
+            }
+            cell.push_zerowidth(next.c);
+            if let Some(extra) = next.zerowidth() {
+                for &ch in extra {
+                    cell.push_zerowidth(ch);
+                }
+            }
+            next_i += if next.flags.contains(Flags::WIDE_CHAR) {
+                2
+            } else {
+                1
+            };
+        }
+        let symbol = cell_symbol(&cell);
+        let display_width = symbol.as_str().width();
+        if display_width >= 2 {
+            if normalized.len() + 1 >= width {
+                // 最后一列放不下双宽字符，按空格占位避免半截宽字符破坏布局。
+                let blank = Cell {
+                    fg: cell.fg,
+                    bg: cell.bg,
+                    ..Cell::default()
+                };
+                normalized.push(blank);
+                if i < raw_len {
+                    logical_len = normalized.len();
+                }
+                break;
+            }
+            cell.flags.insert(Flags::WIDE_CHAR);
+            cell.flags.remove(Flags::WIDE_CHAR_SPACER);
+            let spacer = Cell {
+                bg: cell.bg,
+                flags: Flags::WIDE_CHAR_SPACER,
+                ..Cell::default()
+            };
+            normalized.push(cell);
+            normalized.push(spacer);
+        } else {
+            cell.flags
+                .remove(Flags::WIDE_CHAR | Flags::WIDE_CHAR_SPACER);
+            normalized.push(cell);
+        }
+        if i < raw_len {
+            logical_len = normalized.len();
+        }
+        i = next_i;
+    }
+    normalized.resize_with(width, Cell::default);
+    (normalized, logical_len.min(width))
+}
+
+fn feed_rows(parser: &mut TerminalState, rows: &[Vec<u8>]) {
+    let width = parser.term.columns();
+    let height = parser.term.screen_lines();
+    let mut row_term = row_parser(width);
+    for (row_idx, row) in rows.iter().take(height).enumerate() {
+        let (cells, _) = row_term.parse_row_cells(row, width);
+        let grid = parser.term.grid_mut();
+        for (col_idx, cell) in cells.into_iter().enumerate() {
+            grid[Point::new(Line(row_idx as i32), Column(col_idx))] = cell;
+        }
     }
 }
 
@@ -626,7 +754,12 @@ fn draw(
         }
         let screen = &pane.parser;
         for y in 0..pane.rect.height {
+            let mut skip_cols = 0u16;
             for x in 0..pane.rect.width {
+                if skip_cols > 0 {
+                    skip_cols -= 1;
+                    continue;
+                }
                 let px = pane.rect.x + x;
                 let py = pane.rect.y + y;
                 if px >= area.width || py >= area.height.saturating_sub(1) {
@@ -662,17 +795,13 @@ fn draw(
                         style.add_modifier(Modifier::REVERSED)
                     };
                 }
-                let mut symbol = cell.c.to_string();
-                if let Some(extra) = cell.zerowidth() {
-                    symbol.extend(extra);
+                let symbol = cell_symbol(cell);
+                let text = if symbol.is_empty() { " " } else { &symbol };
+                let sym_width = text.width() as u16;
+                if sym_width > 1 {
+                    skip_cols = sym_width - 1;
                 }
-                buffer.set_stringn(
-                    px,
-                    py,
-                    if symbol.is_empty() { " " } else { &symbol },
-                    usize::from(pane.rect.width - x),
-                    style,
-                );
+                buffer.set_stringn(px, py, text, usize::from(pane.rect.width - x), style);
             }
         }
     }
@@ -1855,5 +1984,41 @@ mod tests {
         assert_eq!(buffer[(1, 2)].symbol(), "║");
         assert_eq!(buffer[(1, 2)].fg, Color::Indexed(45));
         assert_eq!(buffer[(2, 0)].fg, Color::Indexed(45));
+    }
+
+    #[test]
+    fn renderer_aligns_vs16_zwj_and_skin_tone_without_wrapping() {
+        let mut parser = TerminalState::new(4, 16, 0);
+        feed_rows(
+            &mut parser,
+            &[
+                "│ A\u{26a0}\u{fe0f}B       │".as_bytes().to_vec(),
+                "│ A\u{1f468}\u{200d}\u{1f4bb}B       │".as_bytes().to_vec(),
+                "│ A\u{1f44d}\u{1f3fb}B       │".as_bytes().to_vec(),
+                "next-line       ".as_bytes().to_vec(),
+            ],
+        );
+        let pane = Pane {
+            id: "%0".into(),
+            rect: Rect::new(0, 0, 16, 4),
+            active: true,
+            parser,
+            cursor: None,
+            cursor_style: crossterm::cursor::SetCursorStyle::DefaultUserShape,
+            scroll_offset: 0,
+            title: "agy".into(),
+        };
+        let mut terminal = Terminal::new(ratatui::backend::TestBackend::new(20, 6)).unwrap();
+        terminal
+            .draw(|frame| draw(frame, &[pane], "twig", None, false))
+            .unwrap();
+        let buffer = terminal.backend().buffer();
+        for y in 0..3 {
+            assert_eq!(buffer[(0, y)].symbol(), "│", "row {y} left border");
+            assert_eq!(buffer[(5, y)].symbol(), "B", "row {y} char after emoji");
+            assert_eq!(buffer[(13, y)].symbol(), "│", "row {y} right border");
+        }
+        assert_eq!(buffer[(0, 3)].symbol(), "n");
+        assert_eq!(buffer[(4, 3)].symbol(), "-");
     }
 }
