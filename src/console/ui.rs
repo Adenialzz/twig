@@ -570,9 +570,21 @@ fn projects(frame: &mut Frame, area: Rect, app: &App) {
                 spans.push(Span::styled("异常", Style::default().fg(Color::Red)));
             }
             let active = active_codex_groups(&app.snapshot, &repo.name);
-            if active > 0 && !codex_stale(app) {
+            let active_agy = agy_sessions(&app.snapshot, &repo.name, None)
+                .into_iter()
+                .filter(|s| s.status == twig_cli::notification::AntigravityState::Busy)
+                .count();
+            let total_active = if !codex_stale(app) { active } else { 0 }
+                + if app.snapshot.antigravity_error.is_none()
+                    && !is_stale(app.snapshot.antigravity_checked)
+                {
+                    active_agy
+                } else {
+                    0
+                };
+            if total_active > 0 {
                 spans.push(Span::styled(
-                    format!(" 运行中 {active}"),
+                    format!(" 运行中 {total_active}"),
                     Style::default().fg(Color::Cyan),
                 ));
             }
@@ -658,7 +670,9 @@ fn tasks(frame: &mut Frame, area: Rect, app: &App) {
     }) || app.notifications.source_count(project, None, false) > 0;
     let claude = !claude_sessions(&app.snapshot, project, None).is_empty()
         || app.notifications.source_count(project, None, true) > 0;
-    let agents = codex || claude;
+    let antigravity = !agy_sessions(&app.snapshot, project, None).is_empty()
+        || app.notifications.antigravity_count(project, None) > 0;
+    let agents = codex || claude || antigravity;
     let compact = area.width < if agents { 80 } else { 50 };
     let mut headers = if compact {
         vec!["任务", "Git / 窗口"]
@@ -673,6 +687,9 @@ fn tasks(frame: &mut Frame, area: Rect, app: &App) {
         }
         if claude {
             headers.push("Claude");
+        }
+        if antigravity {
+            headers.push("Agy");
         }
     }
     let panel = block(
@@ -692,13 +709,22 @@ fn tasks(frame: &mut Frame, area: Rect, app: &App) {
     let available = content_width.saturating_sub(column_spacing * (headers.len() as u16 - 1));
     // 两个来源列按相同字符数分配（各 20%），取整余量留给任务列。
     let share = |percent| (u32::from(available) * percent / 100) as u16;
-    let widths = match (compact, codex, claude) {
-        (false, true, true) => vec![
+    let provider_count = usize::from(codex) + usize::from(claude) + usize::from(antigravity);
+    let widths = match (compact, provider_count) {
+        (false, 2) => vec![
             Constraint::Fill(1),
             Constraint::Length(share(20)),
             Constraint::Length(share(12)),
             Constraint::Length(share(20)),
             Constraint::Length(share(20)),
+        ],
+        (false, 3) => vec![
+            Constraint::Fill(1),
+            Constraint::Length(share(18)),
+            Constraint::Length(share(10)),
+            Constraint::Length(share(15)),
+            Constraint::Length(share(15)),
+            Constraint::Length(share(15)),
         ],
         _ => {
             let percentages = match (compact, agents) {
@@ -739,6 +765,9 @@ fn tasks(frame: &mut Frame, area: Rect, app: &App) {
             let claude_unread = app
                 .notifications
                 .source_count(project, Some(&task.path), true);
+            let agy_unread = app
+                .notifications
+                .antigravity_count(project, Some(&task.path));
             // 任务名即分支名；仅在不同（如主工作目录、复用远端分支）时提示分支。
             let branch = (main || task.branch != task.name).then(|| {
                 Span::styled(
@@ -772,6 +801,17 @@ fn tasks(frame: &mut Frame, area: Rect, app: &App) {
                     .or_insert((0, claude_style(session, &app.snapshot)));
                 entry.0 += 1;
             }
+            let mut agy_counts = std::collections::BTreeMap::new();
+            for session in agy_sessions(
+                &app.snapshot,
+                app.project.as_deref().unwrap_or_default(),
+                Some(&task.path),
+            ) {
+                let entry = agy_counts
+                    .entry((session.priority(), session.label().to_owned()))
+                    .or_insert((0, agy_style(session, &app.snapshot)));
+                entry.0 += 1;
+            }
             let mut cells = if compact {
                 let mut lines = vec![fit(Line::from(name), columns[0])];
                 lines.extend(branch.map(|b| fit(Line::from(b), columns[0])));
@@ -799,6 +839,7 @@ fn tasks(frame: &mut Frame, area: Rect, app: &App) {
                 for (enabled, provider, counts, unread_count) in [
                     (codex, "Codex", codex_counts, codex_unread),
                     (claude, "Claude", claude_counts, claude_unread),
+                    (antigravity, "Agy", agy_counts, agy_unread),
                 ] {
                     if enabled {
                         let prefix = format!("{provider:<6} ");
@@ -826,8 +867,20 @@ fn tasks(frame: &mut Frame, area: Rect, app: &App) {
                         claude_unread,
                     )));
                 }
+                if antigravity {
+                    cells.push(Cell::from(agent_status(
+                        agy_counts,
+                        columns[cells.len()],
+                        agy_unread,
+                    )));
+                }
             }
-            Row::new(cells).height(if compact { 2 } else { 1 })
+            let row_height = if compact {
+                provider_count.max(2) as u16
+            } else {
+                1
+            };
+            Row::new(cells).height(row_height)
         })
         .collect::<Vec<_>>();
     let table = Table::new(items, widths)
@@ -938,9 +991,39 @@ fn claude_style(session: &crate::claude::Session, snapshot: &data::Snapshot) -> 
     )
 }
 
+fn agy_sessions<'a>(
+    snapshot: &'a data::Snapshot,
+    project: &str,
+    path: Option<&std::path::Path>,
+) -> Vec<&'a crate::antigravity::Session> {
+    let mut sessions: Vec<_> = snapshot
+        .antigravity
+        .iter()
+        .filter(|session| {
+            session.is_active()
+                && snapshot
+                    .antigravity_associations
+                    .get(&session.key())
+                    .is_some_and(|(owner, task)| {
+                        owner == project && path.is_none_or(|path| path == task)
+                    })
+        })
+        .collect();
+    sessions.sort_by(|a, b| a.priority().cmp(&b.priority()).then(a.id().cmp(b.id())));
+    sessions
+}
+
+fn agy_style(session: &crate::antigravity::Session, snapshot: &data::Snapshot) -> Style {
+    priority_style(
+        session.priority(),
+        snapshot.antigravity_error.is_some() || is_stale(snapshot.antigravity_checked),
+    )
+}
+
 enum ObservedSession<'a> {
     Codex(&'a crate::codex::Thread),
     Claude(&'a crate::claude::Session),
+    Antigravity(&'a crate::antigravity::Session),
 }
 impl ObservedSession<'_> {
     fn parent(&self) -> Option<&str> {
@@ -953,12 +1036,14 @@ impl ObservedSession<'_> {
         match self {
             Self::Codex(thread) => &thread.id,
             Self::Claude(session) => session.id().unwrap_or(""),
+            Self::Antigravity(session) => session.id(),
         }
     }
     fn title(&self) -> &str {
         match self {
             Self::Codex(t) => t.title(),
             Self::Claude(s) => s.title(),
+            Self::Antigravity(s) => s.title(),
         }
     }
     fn label(&self) -> String {
@@ -973,18 +1058,23 @@ impl ObservedSession<'_> {
                 t.label()
             ),
             Self::Claude(s) => format!("Claude {}", s.label()),
+            Self::Antigravity(s) => format!("Antigravity {}", s.label()),
         }
     }
     fn priority(&self) -> u8 {
         match self {
             Self::Codex(t) => t.priority(),
             Self::Claude(s) => s.priority(),
+            Self::Antigravity(s) => s.priority(),
         }
     }
     fn stale(&self, snapshot: &data::Snapshot) -> bool {
         match self {
             Self::Codex(_) => snapshot.codex_error.is_some() || is_stale(snapshot.codex_checked),
             Self::Claude(_) => snapshot.claude_error.is_some() || is_stale(snapshot.claude_checked),
+            Self::Antigravity(_) => {
+                snapshot.antigravity_error.is_some() || is_stale(snapshot.antigravity_checked)
+            }
         }
     }
 }
@@ -1036,6 +1126,16 @@ fn monitor_rows(app: &App) -> (Vec<(Line<'static>, bool)>, usize) {
                 .entry(owner)
                 .or_default()
                 .push(ObservedSession::Claude(session));
+        }
+    }
+    for session in &snapshot.antigravity {
+        if session.is_active()
+            && let Some(owner) = snapshot.antigravity_associations.get(&session.key())
+        {
+            grouped
+                .entry(owner)
+                .or_default()
+                .push(ObservedSession::Antigravity(session));
         }
     }
     for threads in grouped.values_mut() {
@@ -1231,6 +1331,13 @@ fn monitor(frame: &mut Frame, area: Rect, app: &App) {
             health.push_str(&format!(" · {name} 状态过期"));
         }
     }
+    if snapshot.antigravity_error.is_some() {
+        health.push_str(" · Antigravity 不可用");
+    } else if snapshot.antigravity.iter().any(|s| s.is_active())
+        && is_stale(snapshot.antigravity_checked)
+    {
+        health.push_str(" · Antigravity 状态过期");
+    }
     let panel = block(format!(" 全局 Agent · {total}{health} "), false);
     let inner = panel.inner(area);
     frame.render_widget(panel, area);
@@ -1356,6 +1463,16 @@ fn sessions(frame: &mut Frame, area: Rect, app: &App) {
             )
         })
         .unwrap_or_default();
+    let antigravity = app
+        .task()
+        .map(|task| {
+            agy_sessions(
+                &app.snapshot,
+                app.project.as_deref().unwrap_or_default(),
+                Some(&task.path),
+            )
+        })
+        .unwrap_or_default();
     let panel = block(
         format!(
             " 任务详情 · i {}信息 · PgUp/PgDn ",
@@ -1385,7 +1502,7 @@ fn sessions(frame: &mut Frame, area: Rect, app: &App) {
     .split(inner);
     frame.render_widget(
         Paragraph::new(format!(
-            "Codex {}{} · {} 个会话 / Claude {}",
+            "Codex {}{} · {} 个会话 / Claude {}{}",
             if app.history { "历史" } else { "已加载" },
             if app.history && app.descendants {
                 "+子目录"
@@ -1393,7 +1510,12 @@ fn sessions(frame: &mut Frame, area: Rect, app: &App) {
                 ""
             },
             sessions.len(),
-            claude.len()
+            claude.len(),
+            if antigravity.is_empty() {
+                String::new()
+            } else {
+                format!(" / Antigravity {}", antigravity.len())
+            }
         ))
         .style(Style::default().fg(Color::DarkGray)),
         portions[0],
@@ -1445,6 +1567,35 @@ fn sessions(frame: &mut Frame, area: Rect, app: &App) {
         if app.metadata {
             lines.push(field("ID", session.id().unwrap_or("未知")));
             lines.push(field("类型", &session.kind));
+            lines.push(field("目录", &session.cwd.display().to_string()));
+        }
+    }
+    if let Some(error) = &app.snapshot.antigravity_error {
+        lines.push(Line::styled(
+            format!("Antigravity 状态不可用：{}", safe(error)),
+            Style::default().fg(Color::DarkGray),
+        ));
+    }
+    if let Some(error) = &app.snapshot.antigravity_notification_error {
+        lines.push(Line::styled(
+            safe(error),
+            Style::default().fg(Color::Yellow),
+        ));
+    }
+    for session in antigravity {
+        let stale =
+            app.snapshot.antigravity_error.is_some() || is_stale(app.snapshot.antigravity_checked);
+        lines.push(Line::styled(
+            format!(
+                "Antigravity · {} · {}{}",
+                safe(session.title()),
+                safe(session.label()),
+                if stale { "（状态过期）" } else { "" }
+            ),
+            agy_style(session, &app.snapshot),
+        ));
+        if app.metadata {
+            lines.push(field("ID", session.id()));
             lines.push(field("目录", &session.cwd.display().to_string()));
         }
     }
@@ -2536,6 +2687,7 @@ mod tests {
             app.notifications.receive(
                 super::super::notifications::Completion {
                     claude,
+                    antigravity: false,
                     message: false,
                     project: "alpha".into(),
                     task: "main".into(),
@@ -2836,5 +2988,56 @@ mod tests {
         assert!(!output.contains("alpha-full-id"));
         app.metadata = true;
         assert!(text(&render(&app, 70, 25, sessions)).contains("alpha-full-id"));
+    }
+
+    #[test]
+    fn antigravity_sessions_render_in_tasks_monitor_and_details() {
+        let mut app = fixture();
+        app.project = Some("alpha".into());
+        app.task = Some("/alpha".into());
+        app.snapshot.antigravity = vec![crate::antigravity::Session {
+            conversation_id: "agy-conv-1".into(),
+            cwd: "/alpha".into(),
+            model_name: Some("gemini-pro".into()),
+            status: twig_cli::notification::AntigravityState::Busy,
+            started_at: 1,
+            updated_at: 2,
+            completed_seq: 1,
+            pid: None,
+            pid_starttime: None,
+        }];
+        app.snapshot
+            .antigravity_associations
+            .insert("agy:agy-conv-1".into(), ("alpha".into(), "/alpha".into()));
+        app.snapshot.antigravity_checked = Some(Instant::now());
+        app.notifications.receive(
+            super::super::notifications::Completion {
+                claude: None,
+                antigravity: true,
+                message: false,
+                project: "alpha".into(),
+                task: "main".into(),
+                path: "/alpha".into(),
+            },
+            None,
+        );
+
+        let task_screen = text(&render(&app, 120, 10, tasks));
+        assert!(task_screen.contains("Agy"), "{task_screen}");
+        assert!(task_screen.contains("运行中 1"), "{task_screen}");
+        assert!(task_screen.contains("[未读 1]"), "{task_screen}");
+
+        let monitor_screen = text(&render(&app, 60, 12, monitor));
+        assert!(
+            monitor_screen.contains("Antigravity 运行中"),
+            "{monitor_screen}"
+        );
+
+        let detail_screen = text(&render(&app, 70, 20, sessions));
+        assert!(detail_screen.contains("Antigravity 1"), "{detail_screen}");
+        assert!(
+            detail_screen.contains("Antigravity · gemini-pro · 运行中"),
+            "{detail_screen}"
+        );
     }
 }

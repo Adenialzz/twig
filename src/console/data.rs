@@ -64,6 +64,16 @@ pub struct Snapshot {
     pub claude_checked: Option<Instant>,
     #[serde(default)]
     pub claude_associations: BTreeMap<String, (String, PathBuf)>,
+    #[serde(default)]
+    pub antigravity: Vec<crate::antigravity::Session>,
+    #[serde(default)]
+    pub antigravity_error: Option<String>,
+    #[serde(default)]
+    pub antigravity_notification_error: Option<String>,
+    #[serde(default, with = "crate::daemon::time")]
+    pub antigravity_checked: Option<Instant>,
+    #[serde(default)]
+    pub antigravity_associations: BTreeMap<String, (String, PathBuf)>,
     pub history: Vec<Thread>,
     pub history_key: Option<(PathBuf, bool)>,
     pub history_more: bool,
@@ -159,6 +169,8 @@ struct AssociationCache {
     threads: Vec<(String, PathBuf, Option<String>)>,
     claude: Vec<(String, PathBuf)>,
     claude_associations: BTreeMap<String, (String, PathBuf)>,
+    antigravity: Vec<(String, PathBuf)>,
+    antigravity_associations: BTreeMap<String, (String, PathBuf)>,
     checked: Option<Instant>,
     associations: BTreeMap<String, (String, PathBuf)>,
 }
@@ -185,8 +197,14 @@ impl AssociationCache {
             .iter()
             .filter_map(|s| Some((s.key()?, s.cwd.clone())))
             .collect();
+        let antigravity: Vec<_> = snapshot
+            .antigravity
+            .iter()
+            .map(|s| (s.key(), s.cwd.clone()))
+            .collect();
         if self.tasks != tasks
             || self.claude != claude
+            || self.antigravity != antigravity
             || self.threads != threads
             || self.checked != snapshot.registry_checked
         {
@@ -195,11 +213,14 @@ impl AssociationCache {
             self.threads = threads;
             self.claude = claude;
             self.claude_associations = snapshot.claude_associations.clone();
+            self.antigravity = antigravity;
+            self.antigravity_associations = snapshot.antigravity_associations.clone();
             self.checked = snapshot.registry_checked;
             self.associations = snapshot.associations.clone();
         } else {
             snapshot.associations = self.associations.clone();
             snapshot.claude_associations = self.claude_associations.clone();
+            snapshot.antigravity_associations = self.antigravity_associations.clone();
         }
     }
 }
@@ -910,6 +931,15 @@ fn collect(
     let mut claude_at = None;
     let mut claude_interval = 5;
     let mut claude_observer = crate::claude::Observer::default();
+    let mut antigravity_at = None;
+    let mut antigravity_observer = match crate::antigravity::Observer::load(&registry) {
+        Ok(observer) => Some(observer),
+        Err(error) => {
+            snapshot.antigravity_notification_error =
+                Some(format!("Antigravity 水位读取失败：{error:#}"));
+            None
+        }
+    };
     let mut retry_at = None;
     let mut retry_delay = 2;
     let mut handled_refresh = 0;
@@ -972,6 +1002,7 @@ fn collect(
                                 thread: format!("claude:{}", session.key().unwrap()),
                                 task: Some(Completion {
                                     claude: Some(status),
+                                    antigravity: false,
                                     message: false,
                                     project: project.clone(),
                                     task: task.name.clone(),
@@ -994,6 +1025,73 @@ fn collect(
                 }
             }
             claude_at = Some(Instant::now());
+            dirty = true;
+            updates.publish(&snapshot);
+        }
+        if force || due(antigravity_at, 2) {
+            match crate::antigravity::query(&registry) {
+                Ok(sessions) => {
+                    snapshot.antigravity = sessions;
+                    associate(&mut snapshot);
+                    let relevant: Vec<_> = snapshot
+                        .antigravity
+                        .iter()
+                        .filter(|session| {
+                            snapshot
+                                .antigravity_associations
+                                .contains_key(&session.key())
+                        })
+                        .cloned()
+                        .collect();
+                    if antigravity_observer.is_none() {
+                        match crate::antigravity::Observer::load(&registry) {
+                            Ok(observer) => antigravity_observer = Some(observer),
+                            Err(error) => {
+                                snapshot.antigravity_error = None;
+                                snapshot.antigravity_notification_error =
+                                    Some(format!("Antigravity 水位读取失败：{error:#}"));
+                                snapshot.antigravity_checked = Some(Instant::now());
+                            }
+                        }
+                    }
+                    if let Some(observer) = antigravity_observer.as_mut() {
+                        let result = observer.observe(&relevant, |session, id| {
+                            let (project, path) =
+                                &snapshot.antigravity_associations[&session.key()];
+                            let task = snapshot
+                                .repos
+                                .iter()
+                                .find(|repo| &repo.name == project)
+                                .and_then(|repo| repo.tasks.iter().find(|task| &task.path == path))
+                                .context("Antigravity 关联的任务已不在快照中")?;
+                            inbox.record(
+                                InboxEvent {
+                                    id: id.into(),
+                                    thread: session.key(),
+                                    task: Some(Completion {
+                                        claude: None,
+                                        antigravity: true,
+                                        message: false,
+                                        project: project.clone(),
+                                        task: task.name.clone(),
+                                        path: path.clone(),
+                                    }),
+                                },
+                                false,
+                            )
+                        });
+                        snapshot.antigravity_error = None;
+                        snapshot.antigravity_notification_error = result
+                            .err()
+                            .map(|error| format!("Antigravity 提醒保存失败：{error:#}"));
+                        snapshot.antigravity_checked = Some(Instant::now());
+                    }
+                }
+                Err(error) => {
+                    snapshot.antigravity_error = Some(format!("{error:#}"));
+                }
+            }
+            antigravity_at = Some(Instant::now());
             dirty = true;
             updates.publish(&snapshot);
         }
@@ -1041,6 +1139,7 @@ fn collect(
                                     thread: binding.thread.clone(),
                                     task: Some(Completion {
                                         claude: None,
+                                        antigravity: false,
                                         message: true,
                                         project: project.clone(),
                                         task: task.clone(),
@@ -1164,6 +1263,7 @@ fn collect(
                                         thread: id.clone(),
                                         task: Some(Completion {
                                             claude: None,
+                                            antigravity: false,
                                             message: false,
                                             project: project.to_owned(),
                                             path: task_path.to_owned(),
@@ -1279,6 +1379,11 @@ pub(crate) fn associate(snapshot: &mut Snapshot) {
         .claude
         .iter()
         .filter_map(|session| Some((session.key()?, owners.get(&session.cwd)?)))
+        .collect();
+    snapshot.antigravity_associations = snapshot
+        .antigravity
+        .iter()
+        .filter_map(|session| Some((session.key(), owners.get(&session.cwd)?)))
         .collect();
 }
 fn due(at: Option<Instant>, seconds: u64) -> bool {
@@ -1476,6 +1581,7 @@ mod tests {
             });
             out.send(Completion {
                 claude: None,
+                antigravity: false,
                 message: false,
                 project: "repo".into(),
                 path: "/repo".into(),

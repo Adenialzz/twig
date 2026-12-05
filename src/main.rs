@@ -1,4 +1,5 @@
 mod agent;
+mod antigravity;
 mod claude;
 mod codex;
 mod completion;
@@ -178,6 +179,10 @@ enum Action {
         #[arg(long, hide = true)]
         expected_task: Option<String>,
     },
+    /// Antigravity (agy) Hook 回调；由 hooks.json 自动调用
+    #[command(name = "agy-hook", hide = true)]
+    #[serde(skip)]
+    AgyHook,
 }
 
 // 旧持久化操作尚无该字段，当时的 new 使用本地基础分支；只恢复记录，不自动重跑。
@@ -226,6 +231,7 @@ fn execute(cli: Cli) -> Result<()> {
         Action::Operation(args) => core::operation_cli(&registry_path, args.command),
         Action::Console => console::run(registry_path, invocation_dir, None),
         Action::Chat => console::run_chat(registry_path, invocation_dir),
+        Action::AgyHook => antigravity::handle_hook_stdin(&registry_path),
         action => core::client(&registry_path, action),
     }
 }
@@ -439,6 +445,7 @@ fn execute_business(
         | Action::Guide { .. }
         | Action::Console
         | Action::Chat
+        | Action::AgyHook
         | Action::Agent(_)
         | Action::Add { .. } => unreachable!(),
     }

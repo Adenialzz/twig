@@ -577,6 +577,7 @@ fn mark_unread(
         path,
         message: false,
         claude: None,
+        antigravity: false,
     })
 }
 
@@ -935,6 +936,7 @@ fn run_inner(
             .filter_map(|t| t.checked)
             .chain(app.snapshot.codex_checked)
             .chain(app.snapshot.claude_checked)
+            .chain(app.snapshot.antigravity_checked)
             .filter(|at| at.elapsed() >= Duration::from_secs(30))
             .count();
         dirty |= stale != stale_count;

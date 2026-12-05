@@ -52,6 +52,7 @@ mod tests {
             .into(),
             task: task.then(|| Completion {
                 claude: None,
+                antigravity: false,
                 message: true,
                 project: "demo".into(),
                 path: "/work".into(),
