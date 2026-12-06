@@ -308,13 +308,23 @@ supports_websockets = false
         server = start_server()
         wait_for(socket.exists, "空会话服务重启失败")
         # 只要有未决消息，即使 rollout 丢失也不得悄悄换一个主控。
-        empty_state = state()
-        guarded = json.loads(json.dumps(empty_state))
-        guarded["messages"].append({"id": "pending-check", "thread": empty_thread, "text": "must-preserve", "status": "sending", "turn": None, "error": None})
-        state_file.write_text(json.dumps(guarded))
+        with (state_file.parent / "lock").open("a") as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX)
+            empty_state = state()
+            guarded = json.loads(json.dumps(empty_state))
+            guarded["messages"].append({"id": "pending-check", "thread": empty_thread, "text": "must-preserve", "status": "sending", "turn": None, "error": None})
+            state_file.write_text(json.dumps(guarded))
         assert "拒绝创建替代会话" in twig("agent", "init", success=False)
-        assert state() == guarded
-        state_file.write_text(json.dumps(empty_state))
+        # 后台 daemon 的周期 flush 可能会为该 sending 消息补写诊断 error，但绑定与消息状态不得被改动。
+        with (state_file.parent / "lock").open("a") as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX)
+            after_guarded = state()
+            normalized = json.loads(json.dumps(after_guarded))
+            for message in normalized["messages"]:
+                if message["id"] == "pending-check":
+                    message["error"] = None
+            assert normalized == guarded, f"拒绝替代后状态被异常改动：{after_guarded!r}"
+            state_file.write_text(json.dumps(empty_state))
         frontend = Frontend(binary, config, cwd, env)
         wait_for(lambda: state()["bindings"]["controller"]["thread"] != empty_thread, "空主控绑定未恢复")
         frontend.wait("空闲")
