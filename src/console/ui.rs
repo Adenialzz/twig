@@ -533,9 +533,11 @@ pub(super) fn running_tasks(
                         session.status() == Some(twig_cli::notification::ClaudeState::Busy)
                     });
             let agy_running = agy_fresh
-                && agy_groups(agy_sessions(snapshot, &repo.name, Some(&task.path))).any(
-                    |session| session.status == twig_cli::notification::AntigravityState::Busy,
-                );
+                && agy_sessions(snapshot, &repo.name, Some(&task.path))
+                    .into_iter()
+                    .any(|session| {
+                        session.status == twig_cli::notification::AntigravityState::Busy
+                    });
             if codex_running || claude_running || agy_running {
                 running.insert((repo.name.clone(), task.name.clone()));
             }
@@ -2614,6 +2616,9 @@ mod tests {
             .antigravity_associations
             .insert("agy:agy-sub".into(), ("beta".into(), "/beta".into()));
         app.snapshot.antigravity_checked = Some(Instant::now());
+        assert!(draw(&app.snapshot).contains(active));
+        // 同根会话下存在 Failed 且仍有 Busy subagent 时，弹窗仍应显示运行中
+        app.snapshot.antigravity[0].status = twig_cli::notification::AntigravityState::Failed;
         assert!(draw(&app.snapshot).contains(active));
         app.snapshot.antigravity_error = Some("broken".into());
         assert!(!draw(&app.snapshot).contains("运行中"));
