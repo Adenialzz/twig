@@ -714,13 +714,22 @@ fn open_terminal(
                     chat_notification: app.chat_status.1,
                     notification: app.notifications.current().cloned(),
                     unread: app.notifications.tasks(),
-                    running: (picker_open && ui::fresh_codex(&app.snapshot)).then(|| {
-                        running_tasks
-                            .get_or_insert_with(|| {
-                                std::sync::Arc::new(ui::running_tasks(&app.snapshot))
+                    running: picker_open
+                        .then(|| ui::fresh_sources(&app.snapshot))
+                        .and_then(|fresh| {
+                            (fresh != (false, false, false)).then(|| match &mut running_tasks {
+                                Some((cached_fresh, cached)) if *cached_fresh == fresh => {
+                                    std::sync::Arc::clone(cached)
+                                }
+                                slot => slot
+                                    .insert((
+                                        fresh,
+                                        std::sync::Arc::new(ui::running_tasks(&app.snapshot)),
+                                    ))
+                                    .1
+                                    .clone(),
                             })
-                            .clone()
-                    }),
+                        }),
                 }
             },
         );
@@ -990,8 +999,8 @@ fn run_inner(
                     notice.draw(frame);
                 }
                 if let Some(picker) = &task_picker {
-                    let running =
-                        ui::fresh_codex(&app.snapshot).then(|| ui::running_tasks(&app.snapshot));
+                    let running = (ui::fresh_sources(&app.snapshot) != (false, false, false))
+                        .then(|| ui::running_tasks(&app.snapshot));
                     picker.draw(frame, &unread_tasks, running.as_ref());
                 }
             })?;

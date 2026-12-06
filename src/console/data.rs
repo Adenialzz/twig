@@ -169,7 +169,7 @@ struct AssociationCache {
     threads: Vec<(String, PathBuf, Option<String>)>,
     claude: Vec<(String, PathBuf)>,
     claude_associations: BTreeMap<String, (String, PathBuf)>,
-    antigravity: Vec<(String, PathBuf)>,
+    antigravity: Vec<(String, PathBuf, Option<String>)>,
     antigravity_associations: BTreeMap<String, (String, PathBuf)>,
     checked: Option<Instant>,
     associations: BTreeMap<String, (String, PathBuf)>,
@@ -200,7 +200,7 @@ impl AssociationCache {
         let antigravity: Vec<_> = snapshot
             .antigravity
             .iter()
-            .map(|s| (s.key(), s.cwd.clone()))
+            .map(|s| (s.key(), s.cwd.clone(), s.parent().map(str::to_owned)))
             .collect();
         if self.tasks != tasks
             || self.claude != claude
@@ -1385,6 +1385,19 @@ pub(crate) fn associate(snapshot: &mut Snapshot) {
         .iter()
         .filter_map(|session| Some((session.key(), owners.get(&session.cwd)?)))
         .collect();
+    // Antigravity 子会话优先跟随根会话归属。
+    for session in &snapshot.antigravity {
+        if let Some(root) = session.parent()
+            && let Some(owner) = snapshot
+                .antigravity_associations
+                .get(&format!("agy:{root}"))
+                .cloned()
+        {
+            snapshot
+                .antigravity_associations
+                .insert(session.key(), owner);
+        }
+    }
 }
 fn due(at: Option<Instant>, seconds: u64) -> bool {
     at.is_none_or(|t| t.elapsed() >= Duration::from_secs(seconds))
@@ -1432,6 +1445,38 @@ mod tests {
         snapshot.threads[1].parent_thread_id = None;
         cache.apply(&mut snapshot);
         assert_eq!(snapshot.associations["grandchild"].0, "b");
+    }
+
+    #[test]
+    fn antigravity_subagent_ownership_follows_root_and_invalidates_cache() {
+        let temp = tempfile::tempdir().unwrap();
+        let a = temp.path().join("a");
+        let b = temp.path().join("b");
+        std::fs::create_dir(&a).unwrap();
+        std::fs::create_dir(&b).unwrap();
+        let make = |id: &str, cwd: &Path, root: Option<&str>| crate::antigravity::Session {
+            conversation_id: id.into(),
+            root_conversation_id: root.map(str::to_owned),
+            cwd: cwd.to_path_buf(),
+            model_name: None,
+            status: twig_cli::notification::AntigravityState::Busy,
+            started_at: 1,
+            updated_at: 1,
+            completed_seq: 0,
+            pid: None,
+            pid_starttime: None,
+        };
+        let mut snapshot = Snapshot {
+            repos: vec![repo("a", a.clone()), repo("b", b.clone())],
+            antigravity: vec![make("child", &b, Some("root")), make("root", &a, None)],
+            ..Default::default()
+        };
+        let mut cache = AssociationCache::default();
+        cache.apply(&mut snapshot);
+        assert_eq!(snapshot.antigravity_associations["agy:child"].0, "a");
+        snapshot.antigravity[0].root_conversation_id = None;
+        cache.apply(&mut snapshot);
+        assert_eq!(snapshot.antigravity_associations["agy:child"].0, "b");
     }
 
     #[test]

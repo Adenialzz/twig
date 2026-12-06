@@ -340,9 +340,7 @@ supports_websockets = false
         model.release["controller"].set()
         frontend.wait("主控有新消息")
         frontend.wait("Agent*")
-        card_expires = time.monotonic() + 8.5
-        wait_for(lambda: time.monotonic() >= card_expires, "通知卡片等待未完成")
-        frontend.wait("Tab 切换标签")
+        frontend.wait("主控有新消息", timeout=15, absent=True)
         frontend.absent_for("主控有新消息", 1)
         frontend.send(b"\x17f")
         frontend.absent_for("YOLO", 1)

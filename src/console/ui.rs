@@ -492,27 +492,53 @@ fn codex_groups<'a>(
     groups.into_values()
 }
 
-pub(super) fn fresh_codex(snapshot: &data::Snapshot) -> bool {
-    snapshot.codex_error.is_none()
-        && snapshot.codex_checked.is_some()
-        && !is_stale(snapshot.codex_checked)
+pub(super) fn fresh_sources(snapshot: &data::Snapshot) -> (bool, bool, bool) {
+    (
+        snapshot.codex_error.is_none()
+            && snapshot.codex_checked.is_some()
+            && !is_stale(snapshot.codex_checked),
+        snapshot.claude_error.is_none()
+            && snapshot.claude_checked.is_some()
+            && !is_stale(snapshot.claude_checked),
+        snapshot.antigravity_error.is_none()
+            && snapshot.antigravity_checked.is_some()
+            && !is_stale(snapshot.antigravity_checked),
+    )
 }
 
 pub(super) fn running_tasks(
     snapshot: &data::Snapshot,
 ) -> std::collections::BTreeSet<(String, String)> {
+    let (codex_fresh, claude_fresh, agy_fresh) = fresh_sources(snapshot);
     let mut sessions = std::collections::BTreeMap::<_, Vec<_>>::new();
-    for thread in &snapshot.threads {
-        if let Some((project, path)) = snapshot.associations.get(&thread.id) {
-            sessions.entry((project, path)).or_default().push(thread);
+    if codex_fresh {
+        for thread in &snapshot.threads {
+            if let Some((project, path)) = snapshot.associations.get(&thread.id) {
+                sessions.entry((project, path)).or_default().push(thread);
+            }
         }
     }
     let mut running = std::collections::BTreeSet::new();
     for repo in &snapshot.repos {
         for task in &repo.tasks {
-            if let Some(threads) = sessions.remove(&(&repo.name, &task.path))
-                && codex_groups(snapshot, threads).any(|thread| thread.label() == "运行中")
-            {
+            let codex_running = sessions
+                .remove(&(&repo.name, &task.path))
+                .is_some_and(|threads| {
+                    codex_groups(snapshot, threads).any(|thread| thread.label() == "运行中")
+                });
+            let claude_running = claude_fresh
+                && claude_sessions(snapshot, &repo.name, Some(&task.path))
+                    .into_iter()
+                    .any(|session| {
+                        session.status() == Some(twig_cli::notification::ClaudeState::Busy)
+                    });
+            let agy_running = agy_fresh
+                && agy_sessions(snapshot, &repo.name, Some(&task.path))
+                    .into_iter()
+                    .any(|session| {
+                        session.status == twig_cli::notification::AntigravityState::Busy
+                    });
+            if codex_running || claude_running || agy_running {
                 running.insert((repo.name.clone(), task.name.clone()));
             }
         }
@@ -570,10 +596,7 @@ fn projects(frame: &mut Frame, area: Rect, app: &App) {
                 spans.push(Span::styled("异常", Style::default().fg(Color::Red)));
             }
             let active = active_codex_groups(&app.snapshot, &repo.name);
-            let active_agy = agy_sessions(&app.snapshot, &repo.name, None)
-                .into_iter()
-                .filter(|s| s.status == twig_cli::notification::AntigravityState::Busy)
-                .count();
+            let active_agy = active_agy_groups(&app.snapshot, &repo.name);
             let total_active = if !codex_stale(app) { active } else { 0 }
                 + if app.snapshot.antigravity_error.is_none()
                     && !is_stale(app.snapshot.antigravity_checked)
@@ -802,11 +825,11 @@ fn tasks(frame: &mut Frame, area: Rect, app: &App) {
                 entry.0 += 1;
             }
             let mut agy_counts = std::collections::BTreeMap::new();
-            for session in agy_sessions(
+            for session in agy_groups(agy_sessions(
                 &app.snapshot,
                 app.project.as_deref().unwrap_or_default(),
                 Some(&task.path),
-            ) {
+            )) {
                 let entry = agy_counts
                     .entry((session.priority(), session.label().to_owned()))
                     .or_insert((0, agy_style(session, &app.snapshot)));
@@ -1013,6 +1036,28 @@ fn agy_sessions<'a>(
     sessions
 }
 
+fn agy_groups<'a>(
+    sessions: impl IntoIterator<Item = &'a crate::antigravity::Session>,
+) -> impl Iterator<Item = &'a crate::antigravity::Session> {
+    let mut groups = std::collections::BTreeMap::new();
+    for session in sessions {
+        let representative = groups.entry(session.root_id()).or_insert(session);
+        if (session.priority(), session.id()) < (representative.priority(), representative.id()) {
+            *representative = session;
+        }
+    }
+    groups.into_values()
+}
+
+fn active_agy_groups(snapshot: &data::Snapshot, project: &str) -> usize {
+    agy_sessions(snapshot, project, None)
+        .into_iter()
+        .filter(|s| s.status == twig_cli::notification::AntigravityState::Busy)
+        .map(crate::antigravity::Session::root_id)
+        .collect::<std::collections::HashSet<_>>()
+        .len()
+}
+
 fn agy_style(session: &crate::antigravity::Session, snapshot: &data::Snapshot) -> Style {
     priority_style(
         session.priority(),
@@ -1029,6 +1074,7 @@ impl ObservedSession<'_> {
     fn parent(&self) -> Option<&str> {
         match self {
             Self::Codex(t) if t.is_subagent() => t.parent(),
+            Self::Antigravity(s) => s.parent(),
             _ => None,
         }
     }
@@ -1058,7 +1104,15 @@ impl ObservedSession<'_> {
                 t.label()
             ),
             Self::Claude(s) => format!("Claude {}", s.label()),
-            Self::Antigravity(s) => format!("Antigravity {}", s.label()),
+            Self::Antigravity(s) => format!(
+                "{} {}",
+                if s.is_subagent() {
+                    "Antigravity subagent"
+                } else {
+                    "Antigravity"
+                },
+                s.label()
+            ),
         }
     }
     fn priority(&self) -> u8 {
@@ -1587,7 +1641,12 @@ fn sessions(frame: &mut Frame, area: Rect, app: &App) {
             app.snapshot.antigravity_error.is_some() || is_stale(app.snapshot.antigravity_checked);
         lines.push(Line::styled(
             format!(
-                "Antigravity · {} · {}{}",
+                "{} · {} · {}{}",
+                if session.is_subagent() {
+                    "Antigravity subagent"
+                } else {
+                    "Antigravity"
+                },
                 safe(session.title()),
                 safe(session.label()),
                 if stale { "（状态过期）" } else { "" }
@@ -2465,7 +2524,8 @@ mod tests {
         picker.key(KeyEvent::new(KeyCode::Down, KeyModifiers::NONE), &[]);
         let mut terminal = Terminal::new(TestBackend::new(85, 20)).unwrap();
         let mut draw = |snapshot: &data::Snapshot| {
-            let running = fresh_codex(snapshot).then(|| running_tasks(snapshot));
+            let running =
+                (fresh_sources(snapshot) != (false, false, false)).then(|| running_tasks(snapshot));
             terminal
                 .draw(|frame| picker.draw(frame, &[], running.as_ref()))
                 .unwrap();
@@ -2475,7 +2535,9 @@ mod tests {
                 .join(" ")
         };
         let active = "› 主工作目录 beta 运行中";
-        assert!(draw(&app.snapshot).contains(active));
+        let rendered = draw(&app.snapshot);
+        assert!(rendered.contains("状态"), "{rendered}");
+        assert!(rendered.contains(active));
         app.snapshot.threads[1].status = json!({"type":"idle"});
         assert!(!draw(&app.snapshot).contains("运行中"));
         app.snapshot.threads.push(
@@ -2499,6 +2561,66 @@ mod tests {
         app.snapshot.codex_error = None;
         app.snapshot.threads.last_mut().unwrap().status =
             json!({"type":"active","activeFlags":["waitingOnApproval"]});
+        assert!(!draw(&app.snapshot).contains("运行中"));
+
+        // Codex 离线时，Claude 与 Antigravity（含仅 subagent 活跃）仍各自独立显示运行中
+        app.snapshot.codex_error = Some("offline".into());
+        app.snapshot.claude = vec![
+            serde_json::from_value(json!({
+                "cwd": "/beta",
+                "kind": "cli",
+                "startedAt": 1,
+                "sessionId": "claude-1",
+                "status": "busy"
+            }))
+            .unwrap(),
+        ];
+        app.snapshot
+            .claude_associations
+            .insert("session:claude-1".into(), ("beta".into(), "/beta".into()));
+        app.snapshot.claude_checked = Some(Instant::now());
+        assert!(draw(&app.snapshot).contains(active));
+        app.snapshot.claude_checked = Some(Instant::now() - Duration::from_secs(30));
+        assert!(!draw(&app.snapshot).contains("运行中"));
+
+        app.snapshot.antigravity = vec![
+            crate::antigravity::Session {
+                conversation_id: "agy-root".into(),
+                root_conversation_id: None,
+                cwd: "/beta".into(),
+                model_name: None,
+                status: twig_cli::notification::AntigravityState::Idle,
+                started_at: 1,
+                updated_at: 2,
+                completed_seq: 0,
+                pid: None,
+                pid_starttime: None,
+            },
+            crate::antigravity::Session {
+                conversation_id: "agy-sub".into(),
+                root_conversation_id: Some("agy-root".into()),
+                cwd: "/beta".into(),
+                model_name: None,
+                status: twig_cli::notification::AntigravityState::Busy,
+                started_at: 1,
+                updated_at: 2,
+                completed_seq: 0,
+                pid: None,
+                pid_starttime: None,
+            },
+        ];
+        app.snapshot
+            .antigravity_associations
+            .insert("agy:agy-root".into(), ("beta".into(), "/beta".into()));
+        app.snapshot
+            .antigravity_associations
+            .insert("agy:agy-sub".into(), ("beta".into(), "/beta".into()));
+        app.snapshot.antigravity_checked = Some(Instant::now());
+        assert!(draw(&app.snapshot).contains(active));
+        // 同根会话下存在 Failed 且仍有 Busy subagent 时，弹窗仍应显示运行中
+        app.snapshot.antigravity[0].status = twig_cli::notification::AntigravityState::Failed;
+        assert!(draw(&app.snapshot).contains(active));
+        app.snapshot.antigravity_error = Some("broken".into());
         assert!(!draw(&app.snapshot).contains("运行中"));
     }
 
@@ -2997,6 +3119,7 @@ mod tests {
         app.task = Some("/alpha".into());
         app.snapshot.antigravity = vec![crate::antigravity::Session {
             conversation_id: "agy-conv-1".into(),
+            root_conversation_id: None,
             cwd: "/alpha".into(),
             model_name: Some("gemini-pro".into()),
             status: twig_cli::notification::AntigravityState::Busy,
@@ -3037,6 +3160,90 @@ mod tests {
         assert!(detail_screen.contains("Antigravity 1"), "{detail_screen}");
         assert!(
             detail_screen.contains("Antigravity · gemini-pro · 运行中"),
+            "{detail_screen}"
+        );
+    }
+
+    #[test]
+    fn antigravity_subagents_group_under_root_for_counts_and_monitor() {
+        use twig_cli::notification::AntigravityState;
+        let mut app = fixture();
+        app.snapshot.threads.clear();
+        app.snapshot.associations.clear();
+        app.project = Some("alpha".into());
+        app.task = Some("/alpha".into());
+        let session = |id: &str, root: Option<&str>, model: &str, status: AntigravityState| {
+            crate::antigravity::Session {
+                conversation_id: id.into(),
+                root_conversation_id: root.map(str::to_owned),
+                cwd: "/alpha".into(),
+                model_name: Some(model.into()),
+                status,
+                started_at: 1,
+                updated_at: 2,
+                completed_seq: 0,
+                pid: None,
+                pid_starttime: None,
+            }
+        };
+        app.snapshot.antigravity = vec![
+            session("agy-root", None, "gemini-pro", AntigravityState::Idle),
+            session(
+                "agy-sub-1",
+                Some("agy-root"),
+                "gemini-flash",
+                AntigravityState::Busy,
+            ),
+            session(
+                "agy-sub-2",
+                Some("agy-root"),
+                "gemini-flash-lite",
+                AntigravityState::Busy,
+            ),
+        ];
+        for id in ["agy:agy-root", "agy:agy-sub-1", "agy:agy-sub-2"] {
+            app.snapshot
+                .antigravity_associations
+                .insert(id.into(), ("alpha".into(), "/alpha".into()));
+        }
+        app.snapshot.antigravity_checked = Some(Instant::now());
+
+        // 空闲根会话 + 两个活跃 subagent 合计只算运行中 1
+        assert_eq!(active_agy_groups(&app.snapshot, "alpha"), 1);
+        let project_screen = text(&render(&app, 100, 15, projects));
+        assert!(project_screen.contains("运行中 1"), "{project_screen}");
+        assert!(!project_screen.contains("运行中 2"), "{project_screen}");
+
+        let task_screen = text(&render(&app, 120, 15, tasks));
+        assert!(task_screen.contains("运行中 1"), "{task_screen}");
+        assert!(!task_screen.contains("运行中 2"), "{task_screen}");
+        assert!(!task_screen.contains("空闲 1"), "{task_screen}");
+
+        // 根会话也变为 Busy 时，整棵树依然只计运行中 1
+        app.snapshot.antigravity[0].status = AntigravityState::Busy;
+        assert_eq!(active_agy_groups(&app.snapshot, "alpha"), 1);
+        let task_screen = text(&render(&app, 120, 15, tasks));
+        assert!(task_screen.contains("运行中 1"), "{task_screen}");
+        assert!(!task_screen.contains("运行中 3"), "{task_screen}");
+
+        // 监控面板展示父子层级，详情页标明 subagent
+        let monitor_screen = text(&render(&app, 100, 20, monitor));
+        assert!(
+            monitor_screen.contains("Antigravity 运行中"),
+            "{monitor_screen}"
+        );
+        assert!(
+            monitor_screen.contains("Antigravity subagent 运行中"),
+            "{monitor_screen}"
+        );
+        assert!(
+            monitor_screen.find("gemini-pro").unwrap()
+                < monitor_screen.find("gemini-flash").unwrap(),
+            "{monitor_screen}"
+        );
+        let detail_screen = text(&render(&app, 80, 20, sessions));
+        assert!(
+            detail_screen.contains("Antigravity subagent · gemini-flash · 运行中"),
             "{detail_screen}"
         );
     }
