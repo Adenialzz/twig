@@ -59,7 +59,7 @@ impl Selection {
                 .context("Pane 历史缺少行标记")?;
             self.wrapped.push(row[..split].contains(&b'W'));
             let row = &row[split + 1..];
-            let (row_cells, len) = parser.parse_row_cells(row, width);
+            let (row_cells, len, _) = parser.parse_row_cells(row, width, None);
             self.lengths.push(len);
             cells.push(row_cells);
         }
