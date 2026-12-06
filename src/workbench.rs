@@ -527,16 +527,14 @@ fn normalize_row_cells(
                 1
             };
         }
-        if let Some(col) = cursor_col
-            && col >= i
-            && col < next_i
-            && mapped_cursor.is_none()
-        {
-            mapped_cursor = Some(normalized.len());
-        }
+        let start_col = normalized.len();
+        let cursor_in_cluster = cursor_col.filter(|&col| col >= i && col < next_i);
         let symbol = cell_symbol(&cell);
         let display_width = symbol.as_str().width();
         if display_width == 0 {
+            if cursor_in_cluster.is_some() && mapped_cursor.is_none() {
+                mapped_cursor = Some(start_col);
+            }
             // 零宽字符不占独立列，并入前一个主格（若有），避免与 ratatui 渲染宽度不一致。
             if let Some(prev) = normalized
                 .iter_mut()
@@ -562,6 +560,9 @@ fn normalize_row_cells(
                     ..Cell::default()
                 };
                 normalized.push(blank);
+                if cursor_in_cluster.is_some() && mapped_cursor.is_none() {
+                    mapped_cursor = Some(start_col);
+                }
                 if i < raw_len {
                     logical_len = normalized.len();
                 }
@@ -580,6 +581,12 @@ fn normalize_row_cells(
             cell.flags
                 .remove(Flags::WIDE_CHAR | Flags::WIDE_CHAR_SPACER);
             normalized.push(cell);
+        }
+        if let Some(col) = cursor_in_cluster
+            && mapped_cursor.is_none()
+        {
+            let placed_width = normalized.len() - start_col;
+            mapped_cursor = Some(start_col + (col - i).min(placed_width.saturating_sub(1)));
         }
         if i < raw_len {
             logical_len = normalized.len();
@@ -2126,6 +2133,17 @@ mod tests {
         assert_eq!(parser.cell(0, 1).c, 'B');
         assert_eq!(parser.cell(0, 4).c, 'C');
         assert_eq!(cursor, Some((4, 0)));
+
+        // 普通双宽中文不发生压缩，光标位于字符首列或第二占位列时均保留原列位置。
+        let mut cjk = TerminalState::new(1, 4, 0);
+        assert_eq!(
+            feed_rows(&mut cjk, &["中文".as_bytes().to_vec()], Some((2, 0))),
+            Some((2, 0))
+        );
+        assert_eq!(
+            feed_rows(&mut cjk, &["中文".as_bytes().to_vec()], Some((3, 0))),
+            Some((3, 0))
+        );
     }
 
     #[test]
