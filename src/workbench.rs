@@ -386,16 +386,30 @@ impl TerminalState {
     }
     /// 在足够宽的单行缓冲中解析 `capture-pane` 行，并按显示宽度对齐占格，
     /// 避免 tmux / alacritty_terminal / ratatui 对 VS16 与 ZWJ 序列宽度判断不一致导致错位或误折行。
-    fn parse_row_cells(&mut self, bytes: &[u8], width: usize) -> (Vec<Cell>, usize) {
-        self.process(b"\r\x1b[2K");
-        self.process(bytes);
+    fn parse_row_cells(
+        &mut self,
+        bytes: &[u8],
+        width: usize,
+        cursor_col: Option<usize>,
+    ) -> (Vec<Cell>, usize, Option<usize>) {
         let cols = self.term.columns();
+        {
+            let grid = self.term.grid_mut();
+            // 直接重置单元格并归位光标，避免 `\x1b[2K` 把上一行残留的背景色填满整行，
+            // 同时保留 `cursor.template` 以延续 tmux `capture-pane -e` 的跨行 SGR 状态。
+            for x in 0..cols {
+                grid[Point::new(Line(0), Column(x))] = Cell::default();
+            }
+            grid.cursor.point = Point::new(Line(0), Column(0));
+            grid.cursor.input_needs_wrap = false;
+        }
+        self.process(bytes);
         let cursor = &self.term.grid().cursor;
         let raw_len = (cursor.point.column.0 + usize::from(cursor.input_needs_wrap)).min(cols);
         let raw = (0..cols)
             .map(|x| self.cell(0, x as u16).clone())
             .collect::<Vec<_>>();
-        normalize_row_cells(&raw, raw_len, width)
+        normalize_row_cells(&raw, raw_len, width, cursor_col)
     }
     #[cfg(test)]
     fn text(&self) -> String {
@@ -447,9 +461,14 @@ fn cell_symbol(cell: &Cell) -> String {
     symbol
 }
 
-fn normalize_row_cells(raw: &[Cell], raw_len: usize, width: usize) -> (Vec<Cell>, usize) {
+fn normalize_row_cells(
+    raw: &[Cell],
+    raw_len: usize,
+    width: usize,
+    cursor_col: Option<usize>,
+) -> (Vec<Cell>, usize, Option<usize>) {
     if width == 0 {
-        return (Vec::new(), 0);
+        return (Vec::new(), 0, None);
     }
     let scan_end = raw
         .iter()
@@ -464,8 +483,9 @@ fn normalize_row_cells(raw: &[Cell], raw_len: usize, width: usize) -> (Vec<Cell>
         })
         .map_or(0, |idx| idx + 1)
         .max(raw_len);
-    let mut normalized = Vec::with_capacity(width);
+    let mut normalized: Vec<Cell> = Vec::with_capacity(width);
     let mut logical_len = 0;
+    let mut mapped_cursor = None;
     let mut i = 0;
     while i < scan_end && normalized.len() < width {
         let mut cell = raw[i].clone();
@@ -475,6 +495,9 @@ fn normalize_row_cells(raw: &[Cell], raw_len: usize, width: usize) -> (Vec<Cell>
             1
         };
         if cell.flags.contains(Flags::WIDE_CHAR_SPACER) {
+            if cursor_col == Some(i) && mapped_cursor.is_none() {
+                mapped_cursor = Some(normalized.len().saturating_sub(1));
+            }
             i += 1;
             continue;
         }
@@ -504,8 +527,32 @@ fn normalize_row_cells(raw: &[Cell], raw_len: usize, width: usize) -> (Vec<Cell>
                 1
             };
         }
+        if let Some(col) = cursor_col
+            && col >= i
+            && col < next_i
+            && mapped_cursor.is_none()
+        {
+            mapped_cursor = Some(normalized.len());
+        }
         let symbol = cell_symbol(&cell);
         let display_width = symbol.as_str().width();
+        if display_width == 0 {
+            // 零宽字符不占独立列，并入前一个主格（若有），避免与 ratatui 渲染宽度不一致。
+            if let Some(prev) = normalized
+                .iter_mut()
+                .rev()
+                .find(|prev| !prev.flags.contains(Flags::WIDE_CHAR_SPACER))
+            {
+                prev.push_zerowidth(cell.c);
+                if let Some(extra) = cell.zerowidth() {
+                    for &ch in extra {
+                        prev.push_zerowidth(ch);
+                    }
+                }
+            }
+            i = next_i;
+            continue;
+        }
         if display_width >= 2 {
             if normalized.len() + 1 >= width {
                 // 最后一列放不下双宽字符，按空格占位避免半截宽字符破坏布局。
@@ -539,21 +586,41 @@ fn normalize_row_cells(raw: &[Cell], raw_len: usize, width: usize) -> (Vec<Cell>
         }
         i = next_i;
     }
+    let mapped_cursor = cursor_col.map(|col| {
+        mapped_cursor
+            .unwrap_or_else(|| {
+                normalized
+                    .len()
+                    .saturating_add(col.saturating_sub(scan_end))
+            })
+            .min(width.saturating_sub(1))
+    });
     normalized.resize_with(width, Cell::default);
-    (normalized, logical_len.min(width))
+    (normalized, logical_len.min(width), mapped_cursor)
 }
 
-fn feed_rows(parser: &mut TerminalState, rows: &[Vec<u8>]) {
+fn feed_rows(
+    parser: &mut TerminalState,
+    rows: &[Vec<u8>],
+    cursor: Option<(usize, usize)>,
+) -> Option<(u16, u16)> {
     let width = parser.term.columns();
     let height = parser.term.screen_lines();
     let mut row_term = row_parser(width);
+    let mut mapped =
+        cursor.map(|(x, y)| ((x as u16).min(width.saturating_sub(1) as u16), y as u16));
     for (row_idx, row) in rows.iter().take(height).enumerate() {
-        let (cells, _) = row_term.parse_row_cells(row, width);
+        let cursor_col = cursor.and_then(|(x, y)| (y == row_idx).then_some(x));
+        let (cells, _, mapped_col) = row_term.parse_row_cells(row, width, cursor_col);
+        if let Some(col) = mapped_col {
+            mapped = Some((col as u16, row_idx as u16));
+        }
         let grid = parser.term.grid_mut();
         for (col_idx, cell) in cells.into_iter().enumerate() {
             grid[Point::new(Line(row_idx as i32), Column(col_idx))] = cell;
         }
     }
+    mapped
 }
 
 fn snapshot(client: &mut Client, id: &str, offset: usize) -> Result<Option<Pane>> {
@@ -608,14 +675,14 @@ fn snapshot(client: &mut Client, id: &str, offset: usize) -> Result<Option<Pane>
     }
     let rect = Rect::new(s[0] as u16, s[1] as u16, s[2] as u16, s[3] as u16);
     let mut parser = TerminalState::new(rect.height, rect.width, 0);
-    feed_rows(&mut parser, &parts[1]);
+    let raw_cursor = (s[8] == 1 && s[9] == 0).then_some((s[6], s[7]));
+    let cursor = feed_rows(&mut parser, &parts[1], raw_cursor);
     Ok(Some(Pane {
         id: id.into(),
         rect,
         active: s[4] == 1,
         parser,
-        cursor: (s[8] == 1 && s[9] == 0)
-            .then_some(((s[6] as u16).min(rect.width.saturating_sub(1)), s[7] as u16)),
+        cursor,
         cursor_style,
         scroll_offset: s[9],
         title: title.chars().filter(|c| !c.is_control()).collect(),
@@ -844,6 +911,10 @@ fn draw(
 }
 
 fn key_name(key: event::KeyEvent) -> Option<String> {
+    if key.code == KeyCode::Backspace && key.modifiers.contains(KeyModifiers::CONTROL) {
+        // tmux 不识别 `C-BSpace`，直接交给 `key_bytes` 发送字节，避免把名字当文本打出。
+        return None;
+    }
     let name = match key.code {
         KeyCode::Enter => "Enter".into(),
         KeyCode::Tab => "Tab".into(),
@@ -877,17 +948,17 @@ fn key_name(key: event::KeyEvent) -> Option<String> {
 }
 
 fn key_bytes(key: event::KeyEvent) -> Option<Vec<u8>> {
-    let KeyCode::Char(c) = key.code else {
-        return None;
-    };
-    let mut bytes = if key.modifiers.contains(KeyModifiers::CONTROL) && c.is_ascii() {
-        vec![if c == '?' {
-            127
-        } else {
-            c.to_ascii_uppercase() as u8 & 0x1f
-        }]
-    } else {
-        c.to_string().into_bytes()
+    let mut bytes = match key.code {
+        KeyCode::Backspace if key.modifiers.contains(KeyModifiers::CONTROL) => vec![0x08],
+        KeyCode::Char(c) if key.modifiers.contains(KeyModifiers::CONTROL) && c.is_ascii() => {
+            vec![if c == '?' {
+                127
+            } else {
+                c.to_ascii_uppercase() as u8 & 0x1f
+            }]
+        }
+        KeyCode::Char(c) => c.to_string().into_bytes(),
+        _ => return None,
     };
     if key.modifiers.contains(KeyModifiers::ALT) {
         bytes.insert(0, 27);
@@ -1003,6 +1074,8 @@ pub fn run(
         EnableMouseCapture,
         EnableFocusChange
     )?;
+    // 清除 Console 遗留画面与 OSC 8 状态，避免首帧 diff 与旧缓冲错位。
+    terminal.clear()?;
     let result = run_inner(
         terminal,
         Args {
@@ -1117,11 +1190,11 @@ fn run_inner(
         if let Some(picker) = &mut task_picker {
             picker.sync(&label.unread);
         }
-        // 已到达的输入优先；持续输入时仍至少每 100ms 服务一次画面。
+        // 已到达的输入优先；持续输入时仍至少每 50ms 服务一次画面。
         let input_ready = queued_input.is_some() || event::poll(Duration::ZERO)?;
-        if refreshed.elapsed() >= Duration::from_millis(33)
+        if refreshed.elapsed() >= Duration::from_millis(16)
             && !pending.is_empty()
-            && (!input_ready || refreshed.elapsed() >= Duration::from_millis(100))
+            && (!input_ready || refreshed.elapsed() >= Duration::from_millis(50))
         {
             let started = Instant::now();
             for _ in 0..panes.len() {
@@ -1330,8 +1403,10 @@ fn run_inner(
             Event::Paste(text) => {
                 selection = None;
                 if let Some(pane) = panes.iter_mut().find(|p| p.active) {
-                    pane.scroll_offset = 0;
-                    pending.insert(pane.id.clone());
+                    if pane.scroll_offset != 0 {
+                        pane.scroll_offset = 0;
+                        pending.insert(pane.id.clone());
+                    }
                     client.paste(&pane.id, &text)?;
                 }
             }
@@ -1415,8 +1490,10 @@ fn run_inner(
                         };
                         pending.insert(pane.id.clone());
                     } else {
-                        pane.scroll_offset = 0;
-                        pending.insert(pane.id.clone());
+                        if pane.scroll_offset != 0 {
+                            pane.scroll_offset = 0;
+                            pending.insert(pane.id.clone());
+                        }
                         client.key(&pane.id, key)?;
                     }
                 }
@@ -1997,6 +2074,7 @@ mod tests {
                 "│ A\u{1f44d}\u{1f3fb}B       │".as_bytes().to_vec(),
                 "next-line       ".as_bytes().to_vec(),
             ],
+            None,
         );
         let pane = Pane {
             id: "%0".into(),
@@ -2020,5 +2098,47 @@ mod tests {
         }
         assert_eq!(buffer[(0, 3)].symbol(), "n");
         assert_eq!(buffer[(4, 3)].symbol(), "-");
+    }
+
+    #[test]
+    fn parse_row_does_not_bleed_previous_bg_and_preserves_sgr_carryover() {
+        let mut parser = TerminalState::new(2, 12, 0);
+        feed_rows(
+            &mut parser,
+            &[b"\x1b[90;48;5;236mhello".to_vec(), b"world\x1b[0m".to_vec()],
+            None,
+        );
+        // 第 2 行前 5 列延续了上一行 SGR，但右侧未写入的空白格不能被第 1 行背景色污染。
+        assert_eq!(parser.cell(1, 0).bg, AnsiColor::Indexed(236));
+        assert_eq!(
+            parser.cell(1, 8).bg,
+            AnsiColor::Named(alacritty_terminal::vte::ansi::NamedColor::Background)
+        );
+    }
+
+    #[test]
+    fn normalize_row_skips_zero_width_cells_and_maps_cursor() {
+        let mut parser = TerminalState::new(1, 16, 0);
+        let row = "A\u{200b}B\u{1f468}\u{200d}\u{1f4bb}C".as_bytes().to_vec();
+        // 原始行中 A(0), B(1), ZWJ 拆开后占 4 列(2..6), C 在第 6 列；规范化后 C 在第 4 列。
+        let cursor = feed_rows(&mut parser, &[row], Some((6, 0)));
+        assert_eq!(parser.cell(0, 0).c, 'A');
+        assert_eq!(parser.cell(0, 1).c, 'B');
+        assert_eq!(parser.cell(0, 4).c, 'C');
+        assert_eq!(cursor, Some((4, 0)));
+    }
+
+    #[test]
+    fn ctrl_backspace_sends_byte_instead_of_invalid_tmux_key_name() {
+        let key = event::KeyEvent::new(KeyCode::Backspace, KeyModifiers::CONTROL);
+        assert_eq!(key_name(key), None);
+        assert_eq!(key_bytes(key), Some(vec![0x08]));
+
+        let alt_key = event::KeyEvent::new(
+            KeyCode::Backspace,
+            KeyModifiers::CONTROL | KeyModifiers::ALT,
+        );
+        assert_eq!(key_name(alt_key), None);
+        assert_eq!(key_bytes(alt_key), Some(vec![27, 0x08]));
     }
 }
