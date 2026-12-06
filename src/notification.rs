@@ -414,8 +414,8 @@ impl TaskPicker {
             .unwrap_or_default()
             .max(4)
             .min(available);
-        let codex_width = 6.min(available - unread_width);
-        let names_width = available - unread_width - codex_width;
+        let status_width = 6.min(available - unread_width);
+        let names_width = available - unread_width - status_width;
         let project_width = if stacked {
             0
         } else {
@@ -425,7 +425,7 @@ impl TaskPicker {
         let columns = |marker: &str,
                        task: &str,
                        project: &str,
-                       codex: Span<'static>,
+                       status: Span<'static>,
                        unread: Span<'static>| {
             let mut spans = vec![Span::raw(format!(
                 "{marker}{}",
@@ -437,14 +437,14 @@ impl TaskPicker {
                     Color::Gray,
                 ));
             }
-            spans.extend([Span::raw(" "), codex, Span::raw(" "), unread]);
+            spans.extend([Span::raw(" "), status, Span::raw(" "), unread]);
             Line::from(spans)
         };
         let header = columns(
             "  ",
             "任务",
             "项目",
-            Span::raw(field("Codex", codex_width, false)),
+            Span::raw(field("状态", status_width, false)),
             Span::raw(field("未读", unread_width, true)),
         );
         frame.render_widget(
@@ -482,7 +482,7 @@ impl TaskPicker {
                 marker,
                 label,
                 project,
-                Span::styled(field(status, codex_width, false), Color::Cyan),
+                Span::styled(field(status, status_width, false), Color::Cyan),
                 Span::styled(field(&count, unread_width, true), Color::Yellow),
             );
             let mut lines = vec![line];
@@ -626,7 +626,7 @@ mod picker_tests {
                     })
                     .unwrap()
             };
-            assert_eq!(pos("C").0, pos("运").0);
+            assert_eq!(pos("状").0, pos("运").0);
             assert_eq!(pos("…").1, pos("运").1);
             assert_eq!(pos("2").1, pos("运").1);
             assert_eq!(buf[pos("2")].fg, Color::Yellow);

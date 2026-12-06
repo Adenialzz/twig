@@ -15,6 +15,8 @@ use twig_cli::notification::AntigravityState;
 #[serde(rename_all = "camelCase")]
 pub struct Session {
     pub conversation_id: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub root_conversation_id: Option<String>,
     pub cwd: PathBuf,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub model_name: Option<String>,
@@ -36,6 +38,21 @@ impl Session {
 
     pub fn key(&self) -> String {
         format!("agy:{}", self.conversation_id)
+    }
+
+    pub fn root_id(&self) -> &str {
+        self.root_conversation_id
+            .as_deref()
+            .filter(|id| !id.is_empty())
+            .unwrap_or(&self.conversation_id)
+    }
+
+    pub fn is_subagent(&self) -> bool {
+        self.root_id() != self.conversation_id
+    }
+
+    pub fn parent(&self) -> Option<&str> {
+        self.is_subagent().then(|| self.root_id())
     }
 
     pub fn label(&self) -> &'static str {
@@ -72,6 +89,8 @@ struct StoreData {
 #[serde(rename_all = "camelCase")]
 struct HookPayload {
     conversation_id: String,
+    #[serde(default)]
+    root_conversation_id: Option<String>,
     cwd: PathBuf,
     hook_event_name: String,
     #[serde(default)]
@@ -170,17 +189,26 @@ fn now_secs() -> u64 {
         .as_secs()
 }
 
-/// 解析 `/proc/<pid>/stat` 返回 `(ppid, comm, starttime)`。
-fn proc_stat(pid: u32) -> Option<(u32, String, u64)> {
-    let content = fs::read_to_string(format!("/proc/{pid}/stat")).ok()?;
+/// 解析 `/proc/<pid>/stat` 返回 `(state, ppid, comm, starttime)`。
+fn parse_proc_stat(content: &str) -> Option<(char, u32, String, u64)> {
     let open = content.find('(')?;
     let close = content.rfind(')')?;
     let comm = content[open + 1..close].to_owned();
     let rest: Vec<&str> = content.get(close + 2..)?.split_whitespace().collect();
     // rest[0] = state, rest[1] = ppid, rest[19] = starttime (0-indexed after comm)
+    let state = rest.first()?.chars().next()?;
     let ppid = rest.get(1)?.parse().ok()?;
     let starttime = rest.get(19)?.parse().ok()?;
-    Some((ppid, comm, starttime))
+    Some((state, ppid, comm, starttime))
+}
+
+fn proc_stat(pid: u32) -> Option<(char, u32, String, u64)> {
+    let content = fs::read_to_string(format!("/proc/{pid}/stat")).ok()?;
+    parse_proc_stat(&content)
+}
+
+fn is_alive_state(state: char) -> bool {
+    !matches!(state, 'Z' | 'X' | 'x')
 }
 
 fn is_shell_comm(comm: &str) -> bool {
@@ -217,7 +245,7 @@ fn detect_host_process() -> (Option<u32>, Option<u64>) {
         }
         #[cfg(target_os = "linux")]
         {
-            let Some((ppid, comm, starttime)) = proc_stat(pid) else {
+            let Some((_, ppid, comm, starttime)) = proc_stat(pid) else {
                 return (None, None);
             };
             if !is_shell_comm(&comm) {
@@ -247,7 +275,12 @@ fn is_process_alive(pid: u32, starttime: Option<u64>) -> bool {
         return false;
     }
     if let Some(expected) = starttime {
-        return proc_stat(pid).is_some_and(|(_, _, actual)| actual == expected);
+        return proc_stat(pid)
+            .is_some_and(|(state, _, _, actual)| is_alive_state(state) && actual == expected);
+    }
+    #[cfg(target_os = "linux")]
+    if let Some((state, _, _, _)) = proc_stat(pid) {
+        return is_alive_state(state);
     }
     (unsafe { libc::kill(raw_pid, 0) == 0 })
         || std::io::Error::last_os_error().raw_os_error() == Some(libc::EPERM)
@@ -327,11 +360,15 @@ fn apply_hook(
                     started_at == session.started_at && seq >= session.completed_seq
                 })
         });
+        let root_conversation_id = payload
+            .root_conversation_id
+            .filter(|id| !id.is_empty() && id != &payload.conversation_id);
         let entry = data
             .sessions
             .entry(payload.conversation_id.clone())
             .or_insert_with(|| Session {
                 conversation_id: payload.conversation_id.clone(),
+                root_conversation_id: root_conversation_id.clone(),
                 cwd: payload.cwd.clone(),
                 model_name: payload.model_name.clone(),
                 status: AntigravityState::Idle,
@@ -341,6 +378,9 @@ fn apply_hook(
                 pid,
                 pid_starttime,
             });
+        if root_conversation_id.is_some() {
+            entry.root_conversation_id = root_conversation_id;
+        }
         entry.cwd = payload.cwd;
         if payload.model_name.is_some() {
             entry.model_name = payload.model_name;
@@ -363,7 +403,7 @@ fn apply_hook(
                 } else {
                     AntigravityState::Idle
                 };
-                if !payload.continuation_active {
+                if !payload.continuation_active && !entry.is_subagent() {
                     entry.completed_seq += 1;
                 }
             }
@@ -458,13 +498,14 @@ impl Observer {
     ) -> Result<()> {
         let present: HashSet<_> = sessions
             .iter()
+            .filter(|session| !session.is_subagent())
             .map(|session| session.conversation_id.as_str())
             .collect();
         let before_len = self.previous.len();
         self.previous.retain(|id, _| present.contains(id.as_str()));
         self.dirty |= self.previous.len() != before_len;
         let mut pending_err = None;
-        for session in sessions {
+        for session in sessions.iter().filter(|session| !session.is_subagent()) {
             let entry = (session.started_at, session.completed_seq);
             match self.previous.get(&session.conversation_id).copied() {
                 Some((started_at, before_seq))
@@ -610,6 +651,7 @@ mod tests {
         let mut observer = Observer::with_path(cursor.clone()).unwrap();
         let mut s = Session {
             conversation_id: "c1".into(),
+            root_conversation_id: None,
             cwd: "/tmp/work".into(),
             model_name: None,
             status: AntigravityState::Idle,
@@ -682,5 +724,100 @@ mod tests {
         failing.observe(&[s], |_, _| Ok(())).unwrap();
         assert!(!failing.dirty);
         assert!(recovered.is_file());
+    }
+
+    #[test]
+    fn subagent_tracks_root_id_and_skips_completion_notifications() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("antigravity.json");
+        let cursor = dir.path().join("antigravity-cursor.json");
+
+        // 顶层会话 rootConversationId 与自身相同时，不当作 subagent
+        let root_payload: HookPayload = serde_json::from_value(serde_json::json!({
+            "conversationId": "root-1",
+            "rootConversationId": "root-1",
+            "cwd": "/tmp/work",
+            "hookEventName": "Stop",
+            "modelName": "gemini-pro",
+            "terminationReason": "NO_TOOL_CALL",
+            "continuationActive": false
+        }))
+        .unwrap();
+        apply_hook(&path, Some(&cursor), root_payload, 10, None, None).unwrap();
+
+        // subagent 的 rootConversationId 指向根会话
+        let child_start: HookPayload = serde_json::from_value(serde_json::json!({
+            "conversationId": "sub-1",
+            "rootConversationId": "root-1",
+            "cwd": "/tmp/work",
+            "hookEventName": "PreInvocation",
+            "modelName": "gemini-flash"
+        }))
+        .unwrap();
+        apply_hook(&path, Some(&cursor), child_start, 11, None, None).unwrap();
+
+        let child_stop: HookPayload = serde_json::from_value(serde_json::json!({
+            "conversationId": "sub-1",
+            "rootConversationId": "root-1",
+            "cwd": "/tmp/work",
+            "hookEventName": "Stop",
+            "modelName": "gemini-flash",
+            "terminationReason": "NO_TOOL_CALL",
+            "continuationActive": false
+        }))
+        .unwrap();
+        apply_hook(&path, Some(&cursor), child_stop, 12, None, None).unwrap();
+
+        let sessions = query_path(&path, |_, _| true).unwrap();
+        let root = sessions
+            .iter()
+            .find(|s| s.conversation_id == "root-1")
+            .unwrap();
+        let child = sessions
+            .iter()
+            .find(|s| s.conversation_id == "sub-1")
+            .unwrap();
+        assert!(!root.is_subagent());
+        assert_eq!(root.root_id(), "root-1");
+        assert_eq!(root.completed_seq, 1);
+        assert!(child.is_subagent());
+        assert_eq!(child.root_id(), "root-1");
+        assert_eq!(child.parent(), Some("root-1"));
+        assert_eq!(child.completed_seq, 0);
+
+        // 即使历史数据里 subagent 带有 completed_seq，Observer 也跳过不发通知
+        let mut observer = Observer::with_path(cursor).unwrap();
+        let mut sub_with_seq = child.clone();
+        sub_with_seq.completed_seq = 1;
+        let mut emitted = Vec::new();
+        observer
+            .observe(&[sub_with_seq.clone()], |_, id| {
+                emitted.push(id.to_owned());
+                Ok(())
+            })
+            .unwrap();
+        sub_with_seq.completed_seq = 2;
+        observer
+            .observe(&[sub_with_seq], |_, id| {
+                emitted.push(id.to_owned());
+                Ok(())
+            })
+            .unwrap();
+        assert!(emitted.is_empty());
+    }
+
+    #[test]
+    fn zombie_and_dead_proc_states_are_not_alive() {
+        let zombie = "1946445 (agy) Z 1 1946445 1945767 0 -1 4227332 56001 13431 29 0 241 98 23 6 20 0 1 0 932205945 0 0";
+        let (state, ppid, comm, starttime) = parse_proc_stat(zombie).unwrap();
+        assert_eq!(
+            (state, ppid, comm.as_str(), starttime),
+            ('Z', 1, "agy", 932205945)
+        );
+        assert!(!is_alive_state(state));
+        assert!(!is_alive_state('X'));
+        assert!(!is_alive_state('x'));
+        assert!(is_alive_state('S'));
+        assert!(is_alive_state('R'));
     }
 }
