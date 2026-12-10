@@ -78,10 +78,7 @@ impl App {
             chat_status: (false, false),
             notification_error: None,
             open_agent: false,
-            snapshot: Snapshot {
-                codex_error: Some("正在连接 Codex…".into()),
-                ..Default::default()
-            },
+            snapshot: Snapshot::default(),
             project: None,
             task: None,
             thread: None,
@@ -683,28 +680,15 @@ fn open_terminal(
                         .as_deref()
                         .map(|path| (target.project.as_str(), path)),
                 );
-                let summary = data::summary(app.snapshot.threads.iter());
                 let text = format!(
-                    "{}{} · 全局 Codex {}",
+                    "{}{} · 全局 Agent {}",
                     target.project,
                     if app.chat_status.0 {
                         " · Agent 有新消息"
                     } else {
                         ""
                     },
-                    if app.snapshot.codex_error.is_some() {
-                        "连接异常"
-                    } else if app
-                        .snapshot
-                        .codex_checked
-                        .is_none_or(|checked| checked.elapsed() > Duration::from_secs(30))
-                    {
-                        "状态过期"
-                    } else if summary.is_empty() {
-                        "无会话"
-                    } else {
-                        &summary
-                    }
+                    ui::workbench_summary(&app.snapshot)
                 );
                 twig_cli::workbench::Status {
                     text: match app.notification_error.as_ref().or(usage_error.as_ref()) {

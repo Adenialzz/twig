@@ -331,7 +331,7 @@ impl Pty {
         }
     }
     fn created_task(&mut self, fixture: &Fixture, task: &str) {
-        self.wait(" · 全局 Codex ");
+        self.wait(" · 全局 Agent ");
         let state: serde_json::Value = serde_json::from_slice(
             &fs::read(support::project_dir(&fixture.repo, &fixture.registry).join("state.json"))
                 .unwrap(),
@@ -837,12 +837,14 @@ fn monitor_and_footer_drag_and_triple_click_stay_in_their_regions() {
     p.wait_screen("demo");
     for (width, height) in [(140, 36), (80, 24)] {
         p.resize(width, height);
-        let expected = "Codex 服务未运行；Console 不自动启动服务".to_owned();
+        p.wait_screen("Codex 状态不可用");
         let started = Instant::now();
-        loop {
+        let expected = loop {
             p.read_output();
-            if p.screen_text().lines().last().unwrap().trim_end() == expected {
-                break;
+            let screen = p.screen_text();
+            let footer = screen.lines().last().unwrap().trim_end();
+            if footer.starts_with("Enter 任务列表") && footer.ends_with("部分 Agent 异常") {
+                break footer.to_owned();
             }
             assert!(
                 started.elapsed() < Duration::from_secs(5),
@@ -850,7 +852,7 @@ fn monitor_and_footer_drag_and_triple_click_stay_in_their_regions() {
                 p.text
             );
             thread::sleep(Duration::from_millis(10));
-        }
+        };
         p.clear_output();
         // 拖动到上方内容区，仍只能选中底部状态这一行。
         p.send(
@@ -869,7 +871,7 @@ fn monitor_and_footer_drag_and_triple_click_stay_in_their_regions() {
         assert_eq!(copied[1], expected);
         assert!(!copied[0].is_empty());
         // 全局监控在宽屏左下、窄屏下方，按真实画面定位。
-        let monitor = "Codex 不可用，详见底部状态";
+        let monitor = "Codex 状态不可用";
         p.wait_screen(monitor);
         let screen = p.screen_text();
         let (row, line) = screen
@@ -1202,7 +1204,7 @@ fn task_visit_order_persists_and_browsing_is_readonly() {
     p.wait_screen("任务 / main");
     assert_eq!(fs::read(&f.registry).unwrap(), created);
     p.send(b"\r");
-    p.wait(" · 全局 Codex ");
+    p.wait(" · 全局 Agent ");
     p.send(b"printf 'VISITED_%s\\n' MAIN\r");
     p.wait("VISITED_MAIN");
     p.send(b"\x17d");
@@ -1223,7 +1225,7 @@ fn task_visit_order_persists_and_browsing_is_readonly() {
     order(&p, &["主工作目录", "second", "auth"]);
     // 清空筛选和重排后，Enter 仍进入先前选中的主工作目录。
     p.send(b"\r");
-    p.wait(" · 全局 Codex ");
+    p.wait(" · 全局 Agent ");
     p.send(b"printf 'VISIT_DIR:%s\\n' \"$PWD\"\r");
     p.wait(&format!("VISIT_DIR:{}", f.repo.display()));
     p.send(b"\x17d");
@@ -1291,7 +1293,7 @@ fn enter_main_and_task_releases_lock_and_restores_terminal() {
         p.send(b"1\r");
         assert_eq!(fs::read(&f.registry).unwrap(), before_entry);
         p.send(keys);
-        p.wait(" · 全局 Codex ");
+        p.wait(" · 全局 Agent ");
         p.send(b"printf 'ENTERED_%s\\n' SHELL\r");
         p.wait("ENTERED_SHELL");
         assert!(
@@ -1330,7 +1332,7 @@ fn enter_main_and_task_releases_lock_and_restores_terminal() {
         p.wait("任务 / ");
         // 返回后聚焦项目区，按 2 保留任务选择，可以再次进入同一 Shell。
         p.send(b"2\r");
-        p.wait(" · 全局 Codex ");
+        p.wait(" · 全局 Agent ");
         p.send(b"printf 'RETURNED_%s\\n' SHELL\r");
         p.wait("RETURNED_SHELL");
         p.clear_output();
@@ -1362,7 +1364,7 @@ fn workbench_split_resize_paste_disconnect_and_process_survival() {
     let mut p = f.terminal(false);
     p.wait("auth");
     p.send(b"2/auth\r\r");
-    p.wait(" · 全局 Codex ");
+    p.wait(" · 全局 Agent ");
     p.send(b"printf 'FIRST_%s\\n' PANE\r");
     p.wait("FIRST_PANE");
     let before = mux(&["list-panes", "-a", "-F", "#{pane_pid}"]);
@@ -1388,7 +1390,7 @@ fn workbench_split_resize_paste_disconnect_and_process_survival() {
     p.wait("任务 / ");
     assert_eq!(pids, mux(&["list-panes", "-a", "-F", "#{pane_pid}"]));
     p.send(b"2\r");
-    p.wait(" · 全局 Codex ");
+    p.wait(" · 全局 Agent ");
     // 仅断开专用测试 server 的 Control Mode 客户端；Pane 仍在。
     let clients = mux(&["list-clients", "-F", "#{client_name}"]);
     for client in clients.lines() {
@@ -1421,14 +1423,14 @@ fn workbench_switches_projects_and_rejects_its_own_session() {
     let mut p = f.terminal(false);
     p.wait("auth");
     p.send(b"/other\r\r\r");
-    p.wait(" · 全局 Codex ");
+    p.wait(" · 全局 Agent ");
     p.send(b"printf 'PROJECT_DIR:%s\\n' \"$PWD\"\r");
     p.wait(&format!("PROJECT_DIR:{}", other.display()));
     p.send(b"\x17d");
     p.wait("任务 / ");
     p.clear_output();
     p.send(b"/demo\r\r/auth\r\r");
-    p.wait(" · 全局 Codex ");
+    p.wait(" · 全局 Agent ");
     p.send(b"printf 'TASK_DIR:%s\\n' \"$PWD\"\r");
     p.wait(&format!(
         "TASK_DIR:{}",
@@ -1518,7 +1520,7 @@ fn new_and_open_share_workbench_and_return_to_the_selected_task() {
             u16::try_from(target.as_os_str().len() * 2 + 20).unwrap(),
             36,
         );
-        p.wait(" · 全局 Codex ");
+        p.wait(" · 全局 Agent ");
         p.send(b"printf 'DIRECT_DIR:%s\\n' \"$PWD\"\r");
         p.wait(&format!("DIRECT_DIR:{}", target.display()));
         assert!(
@@ -1554,7 +1556,7 @@ fn new_and_open_share_workbench_and_return_to_the_selected_task() {
         p.wait("更多");
         p.clear_output();
         p.send(b"2\r");
-        p.wait(" · 全局 Codex ");
+        p.wait(" · 全局 Agent ");
         p.send(b"printf 'REENTER_DIR:%s\\n' \"$PWD\"\r");
         p.wait(&format!("REENTER_DIR:{}", target.display()));
         p.clear_output();
@@ -1581,7 +1583,7 @@ fn custom_prefix_directions_alt_resize_and_mouse_work_in_terminal() {
     let mut p = f.terminal(false);
     p.wait("auth");
     p.send(b"2/auth\r\r");
-    p.wait(" · 全局 Codex ");
+    p.wait(" · 全局 Agent ");
     p.send(b"\x17s");
     p.send(b"printf 'SPLIT_%s\\n' READY\r");
     p.wait("SPLIT_READY");
@@ -1932,7 +1934,7 @@ fn recent_picker_switches_projects_and_preserves_the_original_shell() {
         .arg(&f.registry)
         .args(["open", "demo", "auth"]);
     let mut p = Pty::spawn(command);
-    p.wait_screen("demo · 全局 Codex");
+    p.wait_screen("demo · 全局 Agent");
     p.send(b"recent_marker=still_here\r");
     p.send(b"\x17u\t");
     p.wait_screen("Tab 切换 · Enter 进入 · Esc 关闭");
@@ -1950,12 +1952,12 @@ fn recent_picker_switches_projects_and_preserves_the_original_shell() {
     p.wait_screen_absent("Tab 切换 · Enter 进入");
     assert_eq!(registry, fs::read(&f.registry).unwrap());
     p.send(b"\x17u\t\r");
-    p.wait_screen("other · 全局 Codex");
+    p.wait_screen("other · 全局 Agent");
     p.send(b"\x17u\t");
     p.wait_screen("Tab 切换 · Enter 进入 · Esc 关闭");
     p.wait_task_row("› auth demo", true);
     p.send(b"\r");
-    p.wait_screen("demo · 全局 Codex");
+    p.wait_screen("demo · 全局 Agent");
     p.send(b"printf 'RETURNED_%s\\n' \"$recent_marker\"\r");
     p.wait_screen("RETURNED_still_here");
     p.send(b"\x17d");
@@ -1975,7 +1977,7 @@ fn recent_picker_switches_projects_and_preserves_the_original_shell() {
     p.send(b"\t");
     p.wait_task_row("› auth other", true);
     p.send(b"\r");
-    p.wait_screen("other · 全局 Codex");
+    p.wait_screen("other · 全局 Agent");
     p.send(b"\x17d");
     p.wait_screen("主工作目录");
     p.send(b"q");
@@ -2000,7 +2002,7 @@ fn manual_unread_survives_restart_and_clears_on_enter() {
     p.send(b"\x17u");
     p.wait_task_row("auth demo 1", true);
     p.send(b"\r");
-    p.wait_screen("demo · 全局 Codex");
+    p.wait_screen("demo · 全局 Agent");
     p.send(b"printf 'RAW_%s\\n' uu\r");
     p.wait_screen("RAW_uu");
     p.send(b"\x17u");
@@ -2163,7 +2165,7 @@ fn completion_shortcut(from_navigation: bool, use_picker: bool, restart: bool) {
     p.wait("auth");
     wait_phase(0);
     p.send(b"/other\r\r\r");
-    p.wait(" · 全局 Codex ");
+    p.wait(" · 全局 Agent ");
     assert!(!p.text.contains("本轮已完成"));
     if use_picker {
         p.send(b"\x17u");
@@ -2183,7 +2185,7 @@ fn completion_shortcut(from_navigation: bool, use_picker: bool, restart: bool) {
         p = f.terminal(false);
         p.wait("auth");
         p.send(b"/other\r\r\r");
-        p.wait(" · 全局 Codex ");
+        p.wait(" · 全局 Agent ");
     } else {
         phase.store(2, Ordering::Relaxed);
     }
@@ -3431,7 +3433,7 @@ fn delivered_agent_messages_notify_without_daemon_and_jump_to_task() {
     p.wait_task_row("auth demo 1", true);
     // 重启恢复未读，但不重播旧卡片；通过未读列表进入。
     p.send(b"\r");
-    p.wait(" · 全局 Codex ");
+    p.wait(" · 全局 Agent ");
     p.send(b"\x17u");
     p.wait("暂无未读任务");
     p.send(b"\x17u\x17d");
@@ -3503,7 +3505,7 @@ fn claude_state_changes_notify_and_jump_without_hooks_or_agent_control() {
     p.send(b"\x17u");
     p.wait_task_row("auth demo 1", true);
     p.send(b"\x17u\x17f");
-    p.wait(" · 全局 Codex ");
+    p.wait(" · 全局 Agent ");
     p.send(b"\x17u");
     p.wait_screen("暂无未读任务");
     p.send(b"\x17u\x17d");
@@ -3604,7 +3606,7 @@ panes = [{ command = ["sh", "-c", "i=0; while [ $i -lt 100 ]; do touch startup-$
     p.send(b"2n");
     p.task_form_ready();
     p.send(b"writer\r");
-    p.wait(" · 全局 Codex ");
+    p.wait(" · 全局 Agent ");
     p.wait_screen("STARTUP_DONE");
     assert!(
         f.repo
@@ -3668,7 +3670,7 @@ fn stalled_optional_backend_does_not_block_core_navigation_or_workbench() {
     let mut p = f.terminal(false);
     p.wait_screen("auth");
     p.send(b"2/auth\r\r");
-    p.wait(" · 全局 Codex ");
+    p.wait(" · 全局 Agent ");
     p.send(b"printf 'OPTIONAL_%s\\n' BACKEND\r");
     p.wait("OPTIONAL_BACKEND");
     p.clear_output();
