@@ -10,6 +10,7 @@ use ratatui::{
     },
 };
 use std::time::{Duration, Instant};
+use twig_cli::notification::ClaudeState;
 
 fn safe(text: &str) -> String {
     text.chars().filter(|c| !c.is_control()).collect()
@@ -218,24 +219,23 @@ pub fn draw(frame: &mut Frame, app: &App) {
         .iter()
         .map(|r| r.tasks.len().saturating_sub(1))
         .sum();
-    let summary = data::summary(
-        app.snapshot
-            .threads
-            .iter()
-            .filter(|t| app.snapshot.associations.contains_key(&t.id)),
-    );
+    let summary = global_summary(&app.snapshot);
     let dim = Style::default().fg(Color::DarkGray);
     let mut info = vec![Span::styled(
         format!("{} 个项目 · {count} 个任务", app.snapshot.repos.len()),
         dim,
     )];
-    if codex_stale(app) {
+    if fresh_sources(&app.snapshot) == (false, false, false)
+        && sources(&app.snapshot)
+            .iter()
+            .any(|(_, error, checked)| error.is_some() || is_stale(*checked))
+    {
         info.push(Span::styled(
-            " · Codex 未知 / 旧值过期",
+            " · Agent 未知 / 旧值过期",
             Style::default().fg(Color::Yellow),
         ));
     } else if !summary.is_empty() {
-        info.push(Span::styled(format!(" · Codex {}", safe(&summary)), dim));
+        info.push(Span::styled(format!(" · Agent {}", safe(&summary)), dim));
     }
     crate::tabs::draw(
         frame,
@@ -257,19 +257,17 @@ pub fn draw(frame: &mut Frame, app: &App) {
         }
     }
     monitor(frame, areas[3], app);
+    let all_failed = sources(&app.snapshot)
+        .iter()
+        .all(|(_, error, _)| error.is_some());
     let message = app
         .message
         .as_deref()
         .or(app.notification_error.as_deref())
         .or(app.snapshot.registry_error.as_deref())
         .or(app.snapshot.delivery_error.as_deref())
-        .or(app.snapshot.codex_error.as_deref());
-    let connection = match app.snapshot.codex_checked {
-        _ if app.snapshot.codex_error.is_some() => ("Codex 不可用", Color::Red),
-        None => ("正在读取 Codex…", Color::DarkGray),
-        Some(at) if is_stale(Some(at)) => ("Codex 状态过期", Color::Yellow),
-        Some(_) => ("Codex 已连接", Color::DarkGray),
-    };
+        .or(app.snapshot.codex_error.as_deref().filter(|_| all_failed));
+    let connection = health(&app.snapshot);
     let bar = Rect {
         height: 1,
         ..rows[2]
@@ -282,9 +280,9 @@ pub fn draw(frame: &mut Frame, app: &App) {
     } else {
         Line::styled(key_hints(app), dim)
     };
-    // 连接状态只陪同按键提示显示；有消息时整行只放消息，便于复制。
+    // 全部断连时同时显示诊断与连接状态；其他消息保留整行。
     let hints = message.is_none() || app.pane_prefix || app.delete_prefix || app.top_prefix;
-    let left_width = if hints && left.width() as u16 + right + 3 <= bar.width {
+    let left_width = if (hints || all_failed) && left.width() as u16 + right + 3 <= bar.width {
         frame.render_widget(
             Paragraph::new(connection.0)
                 .alignment(Alignment::Right)
@@ -370,7 +368,7 @@ const HELP: [(&str, &[(&str, &str)]); 5] = [
             ("/", "搜索当前区域；/new /delete /refresh /help /quit"),
             ("Esc", "取消搜索或详情，返回上一层"),
             ("r", "重新查询"),
-            ("I", "展开 / 收起空闲 Codex 会话"),
+            ("I", "展开 / 收起空闲会话"),
             ("q / Ctrl-C", "退出导航，保留所有任务和 Agent"),
         ],
     ),
@@ -439,7 +437,7 @@ fn help(frame: &mut Frame, area: Rect) {
         lines
     };
     let footer = [
-        "窗口已打开不代表 Codex 正在运行，空闲不代表完成。",
+        "窗口已打开不代表 Agent 正在运行，空闲不代表完成。",
         "时间为北京时间；完整说明：twig guide console",
     ]
     .map(|text| Line::styled(text, Style::default().fg(Color::DarkGray)));
@@ -493,17 +491,94 @@ fn codex_groups<'a>(
 }
 
 pub(super) fn fresh_sources(snapshot: &data::Snapshot) -> (bool, bool, bool) {
-    (
-        snapshot.codex_error.is_none()
-            && snapshot.codex_checked.is_some()
-            && !is_stale(snapshot.codex_checked),
-        snapshot.claude_error.is_none()
-            && snapshot.claude_checked.is_some()
-            && !is_stale(snapshot.claude_checked),
-        snapshot.antigravity_error.is_none()
-            && snapshot.antigravity_checked.is_some()
-            && !is_stale(snapshot.antigravity_checked),
-    )
+    let [codex, claude, agy] =
+        sources(snapshot).map(|(_, error, at)| error.is_none() && at.is_some() && !is_stale(at));
+    (codex, claude, agy)
+}
+
+fn sources(s: &data::Snapshot) -> [(&'static str, Option<&str>, Option<Instant>); 3] {
+    [
+        ("Codex", s.codex_error.as_deref(), s.codex_checked),
+        ("Claude", s.claude_error.as_deref(), s.claude_checked),
+        ("Agy", s.antigravity_error.as_deref(), s.antigravity_checked),
+    ]
+}
+
+fn health(s: &data::Snapshot) -> (&'static str, Color) {
+    let sources = sources(s);
+    let errors = sources.iter().filter(|(_, e, _)| e.is_some()).count();
+    let stale = sources.iter().filter(|(_, _, at)| is_stale(*at)).count();
+    if errors == 3 {
+        ("Agent 不可用", Color::Red)
+    } else if errors > 0 {
+        ("部分 Agent 异常", Color::Yellow)
+    } else if stale == 3 {
+        ("Agent 状态过期", Color::Yellow)
+    } else if stale > 0 {
+        ("部分 Agent 过期", Color::Yellow)
+    } else if sources.iter().any(|(_, _, at)| at.is_none()) {
+        ("正在读取 Agent…", Color::DarkGray)
+    } else {
+        ("Agent 正常", Color::DarkGray)
+    }
+}
+
+fn global_summary(s: &data::Snapshot) -> String {
+    let (codex, claude, agy) = fresh_sources(s);
+    let mut counts = std::collections::BTreeMap::new();
+    if codex {
+        for t in codex_groups(
+            s,
+            s.threads
+                .iter()
+                .filter(|t| s.associations.contains_key(&t.id)),
+        ) {
+            *counts.entry((t.priority(), t.label())).or_insert(0) += 1;
+        }
+    }
+    if claude {
+        for t in &s.claude {
+            if t.key()
+                .is_some_and(|k| s.claude_associations.contains_key(&k))
+            {
+                let label = t.status().map_or("未知", ClaudeState::label);
+                *counts.entry((t.priority(), label.into())).or_insert(0) += 1;
+            }
+        }
+    }
+    if agy {
+        for t in agy_groups(
+            s.antigravity
+                .iter()
+                .filter(|t| t.is_active() && s.antigravity_associations.contains_key(&t.key())),
+        ) {
+            *counts.entry((t.priority(), t.label().into())).or_insert(0) += 1;
+        }
+    }
+    counts
+        .into_iter()
+        .map(|((_, label), n)| format!("{label} {n}"))
+        .collect::<Vec<_>>()
+        .join(" · ")
+}
+
+pub(super) fn workbench_summary(s: &data::Snapshot) -> String {
+    let sources = sources(s);
+    if fresh_sources(s) == (false, false, false) {
+        if sources.iter().any(|(_, e, _)| e.is_some()) {
+            return "连接异常".into();
+        }
+        if sources.iter().any(|(_, _, at)| is_stale(*at)) {
+            return "状态过期".into();
+        }
+        return "正在读取".into();
+    }
+    let summary = global_summary(s);
+    if summary.is_empty() {
+        "无会话".into()
+    } else {
+        summary
+    }
 }
 
 pub(super) fn running_tasks(
@@ -529,9 +604,7 @@ pub(super) fn running_tasks(
             let claude_running = claude_fresh
                 && claude_sessions(snapshot, &repo.name, Some(&task.path))
                     .into_iter()
-                    .any(|session| {
-                        session.status() == Some(twig_cli::notification::ClaudeState::Busy)
-                    });
+                    .any(|session| session.status() == Some(ClaudeState::Busy));
             let agy_running = agy_fresh
                 && agy_sessions(snapshot, &repo.name, Some(&task.path))
                     .into_iter()
@@ -595,16 +668,22 @@ fn projects(frame: &mut Frame, area: Rect, app: &App) {
             if repo.error.is_some() {
                 spans.push(Span::styled("异常", Style::default().fg(Color::Red)));
             }
-            let active = active_codex_groups(&app.snapshot, &repo.name);
-            let active_agy = active_agy_groups(&app.snapshot, &repo.name);
-            let total_active = if !codex_stale(app) { active } else { 0 }
-                + if app.snapshot.antigravity_error.is_none()
-                    && !is_stale(app.snapshot.antigravity_checked)
-                {
-                    active_agy
-                } else {
-                    0
-                };
+            let (codex, claude, agy) = fresh_sources(&app.snapshot);
+            let mut total_active = 0;
+            if codex {
+                total_active += active_codex_groups(&app.snapshot, &repo.name);
+            }
+            if claude {
+                total_active += claude_sessions(&app.snapshot, &repo.name, None)
+                    .iter()
+                    .filter(|s| {
+                        matches!(s.status(), Some(ClaudeState::Busy | ClaudeState::Waiting))
+                    })
+                    .count();
+            }
+            if agy {
+                total_active += active_agy_groups(&app.snapshot, &repo.name);
+            }
             if total_active > 0 {
                 spans.push(Span::styled(
                     format!(" 运行中 {total_active}"),
@@ -1078,6 +1157,10 @@ impl ObservedSession<'_> {
             _ => None,
         }
     }
+    fn child_of(&self, other: &Self) -> bool {
+        std::mem::discriminant(self) == std::mem::discriminant(other)
+            && self.parent() == Some(other.id())
+    }
     fn id(&self) -> &str {
         match self {
             Self::Codex(thread) => &thread.id,
@@ -1107,9 +1190,9 @@ impl ObservedSession<'_> {
             Self::Antigravity(s) => format!(
                 "{} {}",
                 if s.is_subagent() {
-                    "Antigravity subagent"
+                    "Agy subagent"
                 } else {
-                    "Antigravity"
+                    "Agy"
                 },
                 s.label()
             ),
@@ -1138,33 +1221,9 @@ impl ObservedSession<'_> {
 fn monitor_rows(app: &App) -> (Vec<(Line<'static>, bool)>, usize) {
     let snapshot = &app.snapshot;
     let mut grouped = std::collections::BTreeMap::<_, Vec<_>>::new();
-    let mut visible: std::collections::HashSet<_> = snapshot
-        .threads
-        .iter()
-        .filter(|t| app.monitor_idle || codex_stale(app) || t.status["type"] != "idle")
-        .map(|t| t.id.as_str())
-        .collect();
-    loop {
-        let before = visible.len();
-        for t in &snapshot.threads {
-            if visible.contains(t.id.as_str())
-                && t.is_subagent()
-                && let Some(parent) = t.parent()
-            {
-                visible.insert(parent);
-            }
-        }
-        if visible.len() == before {
-            break;
-        }
-    }
     let mut hidden = 0;
     for thread in &snapshot.threads {
         if let Some(owner) = snapshot.associations.get(&thread.id) {
-            if !visible.contains(thread.id.as_str()) {
-                hidden += 1;
-                continue;
-            }
             grouped
                 .entry(owner)
                 .or_default()
@@ -1193,6 +1252,38 @@ fn monitor_rows(app: &App) -> (Vec<(Line<'static>, bool)>, usize) {
         }
     }
     for threads in grouped.values_mut() {
+        if !app.monitor_idle {
+            let mut visible = vec![false; threads.len()];
+            for (index, thread) in threads.iter().enumerate() {
+                let idle = match thread {
+                    ObservedSession::Codex(t) => t.status["type"] == "idle",
+                    ObservedSession::Claude(s) => {
+                        matches!(s.status(), Some(ClaudeState::Idle | ClaudeState::Done))
+                    }
+                    ObservedSession::Antigravity(s) => {
+                        s.status == twig_cli::notification::AntigravityState::Idle
+                    }
+                };
+                if idle && !thread.stale(snapshot) {
+                    continue;
+                }
+                let mut current = index;
+                while !visible[current] {
+                    visible[current] = true;
+                    if threads[current].parent().is_none() {
+                        break;
+                    }
+                    let Some(parent) = threads.iter().position(|p| threads[current].child_of(p))
+                    else {
+                        break;
+                    };
+                    current = parent;
+                }
+            }
+            hidden += visible.iter().filter(|v| !**v).count();
+            let mut visible = visible.into_iter();
+            threads.retain(|_| visible.next().unwrap());
+        }
         threads.sort_by(|a, b| a.priority().cmp(&b.priority()).then(a.id().cmp(b.id())));
     }
     let mut projects: Vec<_> = snapshot
@@ -1261,9 +1352,9 @@ fn monitor_rows(app: &App) -> (Vec<(Line<'static>, bool)>, usize) {
                 }
                 // 父节点先于子节点，缺失父节点或环状数据仍保留可见行。
                 let mut lineage = vec![index];
-                while let Some(parent) = threads[*lineage.last().unwrap()]
-                    .parent()
-                    .and_then(|id| threads.iter().position(|t| t.id() == id))
+                while let Some(parent) = threads
+                    .iter()
+                    .position(|p| threads[*lineage.last().unwrap()].child_of(p))
                 {
                     if seen.contains(&parent) || lineage.contains(&parent) {
                         break;
@@ -1274,18 +1365,13 @@ fn monitor_rows(app: &App) -> (Vec<(Line<'static>, bool)>, usize) {
                     if !seen.insert(index) {
                         continue;
                     }
-                    let depth = threads[index]
-                        .parent()
-                        .and_then(|id| {
-                            ordered
-                                .iter()
-                                .find(|(i, _)| threads[*i].id() == id)
-                                .map(|(_, depth)| depth + 1)
-                        })
-                        .unwrap_or(0);
+                    let depth = ordered
+                        .iter()
+                        .find(|(i, _)| threads[index].child_of(&threads[*i]))
+                        .map_or(0, |(_, d)| d + 1);
                     ordered.push((index, depth));
                     for child in (0..threads.len()).rev() {
-                        if threads[child].parent() == Some(threads[index].id()) {
+                        if threads[child].child_of(&threads[index]) {
                             pending.push(child);
                         }
                     }
@@ -1308,9 +1394,6 @@ fn monitor_rows(app: &App) -> (Vec<(Line<'static>, bool)>, usize) {
                         ""
                     }
                 );
-                let padding = 12_usize
-                    .saturating_sub(Line::from(label.as_str()).width())
-                    .max(2);
                 let mut spans = vec![
                     Span::raw("  ".repeat(*depth)),
                     Span::styled(
@@ -1326,7 +1409,7 @@ fn monitor_rows(app: &App) -> (Vec<(Line<'static>, bool)>, usize) {
                         Style::default().fg(Color::DarkGray),
                     ),
                     Span::styled(
-                        format!("{label}{}", " ".repeat(padding)),
+                        format!("{label} "),
                         priority_style(thread.priority(), thread.stale(snapshot)),
                     ),
                     Span::raw(if title.is_empty() {
@@ -1335,16 +1418,16 @@ fn monitor_rows(app: &App) -> (Vec<(Line<'static>, bool)>, usize) {
                         title
                     }),
                 ];
-                if let ObservedSession::Codex(t) = thread {
-                    if let Some(role) = &t.agent_role {
-                        spans.push(Span::raw(format!(" [{}]", safe(role))));
-                    }
-                    if t.is_subagent()
-                        && t.parent()
-                            .is_none_or(|id| !threads.iter().any(|p| p.id() == id))
-                    {
-                        spans.push(Span::raw(" · 父会话未显示"));
-                    }
+                if let ObservedSession::Codex(t) = thread
+                    && let Some(role) = &t.agent_role
+                {
+                    spans.push(Span::raw(format!(" [{}]", safe(role))));
+                }
+                if (thread.parent().is_some()
+                    || matches!(thread, ObservedSession::Codex(t) if t.is_subagent()))
+                    && !threads.iter().any(|p| thread.child_of(p))
+                {
+                    spans.push(Span::raw(" · 父会话未显示"));
                 }
                 if duplicate {
                     spans.push(Span::styled(
@@ -1362,7 +1445,7 @@ fn monitor_rows(app: &App) -> (Vec<(Line<'static>, bool)>, usize) {
     if hidden > 0 {
         rows.push((
             Line::styled(
-                format!("空闲 Codex {hidden} 个已折叠 · I 展开"),
+                format!("空闲会话 {hidden} 个已折叠 · I 展开"),
                 Style::default().fg(Color::DarkGray),
             ),
             false,
@@ -1375,47 +1458,36 @@ fn monitor(frame: &mut Frame, area: Rect, app: &App) {
     let snapshot = &app.snapshot;
     let (mut rows, total) = monitor_rows(app);
     let mut health = String::new();
-    for (name, error, checked) in [
-        ("Codex", &snapshot.codex_error, snapshot.codex_checked),
-        ("Claude", &snapshot.claude_error, snapshot.claude_checked),
-    ] {
+    for (name, error, checked) in sources(snapshot) {
         if error.is_some() {
             health.push_str(&format!(" · {name} 不可用"));
         } else if is_stale(checked) {
             health.push_str(&format!(" · {name} 状态过期"));
         }
     }
-    if snapshot.antigravity_error.is_some() {
-        health.push_str(" · Antigravity 不可用");
-    } else if snapshot.antigravity.iter().any(|s| s.is_active())
-        && is_stale(snapshot.antigravity_checked)
-    {
-        health.push_str(" · Antigravity 状态过期");
-    }
     let panel = block(format!(" 全局 Agent · {total}{health} "), false);
     let inner = panel.inner(area);
     frame.render_widget(panel, area);
     if rows.is_empty() {
-        frame.render_widget(
-            Paragraph::new(format!(
-                "{}\n{}",
-                if snapshot.codex_error.is_some() {
-                    "Codex 不可用，详见底部状态"
-                } else if snapshot.codex_checked.is_none() {
-                    "正在读取全局会话…"
+        let mut messages: Vec<_> = sources(snapshot)
+            .into_iter()
+            .filter_map(|(name, error, checked)| {
+                if error.is_some() {
+                    Some(format!("{name} 状态不可用"))
+                } else if checked.is_none() {
+                    Some(format!("正在读取 {name}…"))
                 } else {
-                    "暂无已加载的关联会话"
-                },
-                if snapshot.claude_error.is_some() {
-                    "Claude 不可用，详见任务详情"
-                } else if snapshot.claude_checked.is_none() {
-                    "正在读取 Claude 状态…"
-                } else {
-                    "Claude 暂无关联会话"
+                    None
                 }
-            ))
-            .style(Style::default().fg(Color::DarkGray))
-            .wrap(Wrap { trim: false }),
+            })
+            .collect();
+        if messages.is_empty() {
+            messages.push("暂无关联会话".into());
+        }
+        frame.render_widget(
+            Paragraph::new(messages.join("\n"))
+                .style(Style::default().fg(Color::DarkGray))
+                .wrap(Wrap { trim: false }),
             inner,
         );
         return;
@@ -1556,7 +1628,7 @@ fn sessions(frame: &mut Frame, area: Rect, app: &App) {
     .split(inner);
     frame.render_widget(
         Paragraph::new(format!(
-            "Codex {}{} · {} 个会话 / Claude {}{}",
+            "Codex {}{} · {} 个会话 / Claude {} / Agy {}",
             if app.history { "历史" } else { "已加载" },
             if app.history && app.descendants {
                 "+子目录"
@@ -1565,11 +1637,7 @@ fn sessions(frame: &mut Frame, area: Rect, app: &App) {
             },
             sessions.len(),
             claude.len(),
-            if antigravity.is_empty() {
-                String::new()
-            } else {
-                format!(" / Antigravity {}", antigravity.len())
-            }
+            antigravity.len()
         ))
         .style(Style::default().fg(Color::DarkGray)),
         portions[0],
@@ -1595,11 +1663,32 @@ fn sessions(frame: &mut Frame, area: Rect, app: &App) {
         );
     }
     let mut lines = Vec::new();
-    if let Some(error) = &app.snapshot.claude_error {
+    let shared_error = match (
+        &app.snapshot.codex_error,
+        &app.snapshot.claude_error,
+        &app.snapshot.antigravity_error,
+    ) {
+        (Some(a), Some(b), Some(c)) if a == b && b == c => Some(a.as_str()),
+        _ => None,
+    };
+    if let Some(error) = shared_error {
         lines.push(Line::styled(
-            format!("Claude 不可用 / 旧状态过期：{}", safe(error)),
+            format!("Agent 不可用：{}", safe(error)),
             Style::default().fg(Color::DarkGray),
         ));
+    } else {
+        if let Some(error) = &app.snapshot.codex_error {
+            lines.push(Line::styled(
+                format!("Codex 不可用：{}", safe(error)),
+                Style::default().fg(Color::DarkGray),
+            ));
+        }
+        if let Some(error) = &app.snapshot.claude_error {
+            lines.push(Line::styled(
+                format!("Claude 不可用 / 旧状态过期：{}", safe(error)),
+                Style::default().fg(Color::DarkGray),
+            ));
+        }
     }
     if let Some(error) = &app.snapshot.claude_notification_error {
         lines.push(Line::styled(
@@ -1607,6 +1696,7 @@ fn sessions(frame: &mut Frame, area: Rect, app: &App) {
             Style::default().fg(Color::Yellow),
         ));
     }
+    let no_sessions = sessions.is_empty() && claude.is_empty() && antigravity.is_empty();
     for session in claude {
         let stale = app.snapshot.claude_error.is_some() || is_stale(app.snapshot.claude_checked);
         lines.push(Line::styled(
@@ -1624,9 +1714,11 @@ fn sessions(frame: &mut Frame, area: Rect, app: &App) {
             lines.push(field("目录", &session.cwd.display().to_string()));
         }
     }
-    if let Some(error) = &app.snapshot.antigravity_error {
+    if shared_error.is_none()
+        && let Some(error) = &app.snapshot.antigravity_error
+    {
         lines.push(Line::styled(
-            format!("Antigravity 状态不可用：{}", safe(error)),
+            format!("Agy 状态不可用：{}", safe(error)),
             Style::default().fg(Color::DarkGray),
         ));
     }
@@ -1643,9 +1735,9 @@ fn sessions(frame: &mut Frame, area: Rect, app: &App) {
             format!(
                 "{} · {} · {}{}",
                 if session.is_subagent() {
-                    "Antigravity subagent"
+                    "Agy subagent"
                 } else {
-                    "Antigravity"
+                    "Agy"
                 },
                 safe(session.title()),
                 safe(session.label()),
@@ -1654,26 +1746,29 @@ fn sessions(frame: &mut Frame, area: Rect, app: &App) {
             agy_style(session, &app.snapshot),
         ));
         if app.metadata {
+            if let Some(parent) = session.parent() {
+                lines.push(field("父级", parent));
+            }
             lines.push(field("ID", session.id()));
             lines.push(field("目录", &session.cwd.display().to_string()));
         }
     }
     if let Some(thread) = selected.map(|index| sessions[index]) {
         let stale = app.snapshot.codex_error.is_some() || is_stale(app.snapshot.codex_checked);
-        lines.push(Line::from(vec![
-            Span::styled(
+        lines.push(Line::styled(
+            format!(
+                "{} · {} · {}{}",
+                if thread.is_subagent() {
+                    "Codex subagent"
+                } else {
+                    "Codex"
+                },
                 safe(thread.title()),
-                Style::default().add_modifier(Modifier::BOLD),
+                safe(&thread.label()),
+                if stale { "（状态过期）" } else { "" }
             ),
-            Span::styled(
-                format!(
-                    "  ● {}{}",
-                    safe(&thread.label()),
-                    if stale { "（状态过期）" } else { "" }
-                ),
-                status_style(thread, stale),
-            ),
-        ]));
+            status_style(thread, stale),
+        ));
         lines.push(Line::from(vec![
             Span::styled("模型  ", Style::default().fg(Color::DarkGray)),
             Span::raw(safe(thread.model.as_deref().unwrap_or("未知"))),
@@ -1718,9 +1813,13 @@ fn sessions(frame: &mut Frame, area: Rect, app: &App) {
                 lines.push(field("父级", parent));
             }
         }
-    } else {
+    } else if no_sessions || (app.history && sessions.is_empty()) {
         lines.push(Line::styled(
-            "暂无匹配的 Codex 会话",
+            if app.history {
+                "暂无匹配的 Codex 会话"
+            } else {
+                "暂无关联会话"
+            },
             Style::default().fg(Color::DarkGray),
         ));
     }
@@ -2482,6 +2581,67 @@ mod tests {
     }
 
     #[test]
+    fn global_health_distinguishes_loading_partial_and_offline() {
+        let mut s = App::new("/alpha".into()).snapshot;
+        assert_eq!(health(&s), ("正在读取 Agent…", Color::DarkGray));
+        let now = Instant::now();
+        s.codex_checked = Some(now);
+        s.claude_checked = Some(now);
+        s.antigravity_checked = Some(now);
+        assert_eq!(health(&s), ("Agent 正常", Color::DarkGray));
+        s.antigravity_checked = Some(now - Duration::from_secs(31));
+        assert_eq!(health(&s), ("部分 Agent 过期", Color::Yellow));
+        s.claude_checked = s.antigravity_checked;
+        s.codex_checked = s.antigravity_checked;
+        assert_eq!(workbench_summary(&s), "状态过期");
+        s.codex_error = Some("offline".into());
+        s.claude_checked = Some(now);
+        assert_eq!(health(&s), ("部分 Agent 异常", Color::Yellow));
+        assert_eq!(workbench_summary(&s), "无会话");
+        s.claude_error = s.codex_error.clone();
+        s.antigravity_error = s.codex_error.clone();
+        assert_eq!(health(&s), ("Agent 不可用", Color::Red));
+        assert_eq!(workbench_summary(&s), "连接异常");
+    }
+
+    #[test]
+    fn global_header_and_workbench_only_summarize_fresh_associated_sessions() {
+        let mut app = fixture();
+        app.snapshot.threads.push(
+            serde_json::from_value(json!({
+                "id":"child","cwd":"/beta","parentThreadId":"beta-full-id",
+                "source":{"subAgent":{"thread_spawn":{"parent_thread_id":"beta-full-id"}}},
+                "status":{"type":"active","activeFlags":[]}
+            }))
+            .unwrap(),
+        );
+        app.snapshot
+            .associations
+            .insert("child".into(), ("beta".into(), "/beta".into()));
+        app.snapshot.associations.remove("alpha-full-id");
+        let header = |app: &App| {
+            text(&render(app, 160, 30, |frame, _, app| draw(frame, app)))
+                .lines()
+                .next()
+                .unwrap()
+                .to_owned()
+        };
+        assert_eq!(workbench_summary(&app.snapshot), "运行中 1");
+        assert!(header(&app).contains("Agent 运行中 1"));
+        app.snapshot.codex_error = Some("offline".into());
+        assert!(header(&app).contains("Agent 未知 / 旧值过期"));
+        app.snapshot.claude_checked = Some(Instant::now());
+        assert!(!header(&app).contains("旧值过期"));
+        assert_eq!(workbench_summary(&app.snapshot), "无会话");
+        app.snapshot.threads.clear();
+        let output = text(&render(&app, 100, 20, monitor));
+        assert!(output.contains("Codex 状态不可用") && output.contains("正在读取 Agy"));
+        app.snapshot.antigravity_checked = Some(Instant::now());
+        app.snapshot.codex_error = None;
+        assert!(text(&render(&app, 100, 20, monitor)).contains("暂无关联会话"));
+    }
+
+    #[test]
     fn idle_folding_preserves_active_children_and_project_freshness() {
         let mut app = fixture();
         app.monitor_idle = false;
@@ -2923,6 +3083,16 @@ mod tests {
                 .insert(session.key().unwrap(), ("alpha".into(), "/alpha".into()));
             app.snapshot.claude.push(session);
         }
+        assert!(text(&render(&app, 100, 15, projects)).contains("运行中 2"));
+        assert_eq!(
+            global_summary(&app.snapshot),
+            "等待处理 1 · 运行中 2 · 空闲 1"
+        );
+        app.monitor_idle = false;
+        app.snapshot.claude[0].status = Some("idle".into());
+        app.snapshot.claude[0].state = Some("done".into());
+        assert!(!text(&render(&app, 100, 20, monitor)).contains("claude-one"));
+        app.snapshot.claude[0].status = Some("busy".into());
         let before = render(&app, 100, 20, monitor);
         let output = text(&before);
         assert!(output.contains("claude-one") && output.contains("claude-two"));
@@ -2944,7 +3114,7 @@ mod tests {
         let selected = app.thread.take();
         let detail = text(&render(&app, 100, 30, sessions));
         assert!(detail.contains("claude-one"));
-        assert!(detail.contains("暂无匹配的 Codex 会话"));
+        assert!(!detail.contains("暂无"));
         app.snapshot.threads = threads;
         app.thread = selected;
         app.snapshot.claude_error = Some("mock unavailable".into());
@@ -3151,15 +3321,12 @@ mod tests {
         assert!(task_screen.contains("[未读 1]"), "{task_screen}");
 
         let monitor_screen = text(&render(&app, 60, 12, monitor));
-        assert!(
-            monitor_screen.contains("Antigravity 运行中"),
-            "{monitor_screen}"
-        );
+        assert!(monitor_screen.contains("Agy 运行中"), "{monitor_screen}");
 
         let detail_screen = text(&render(&app, 70, 20, sessions));
-        assert!(detail_screen.contains("Antigravity 1"), "{detail_screen}");
+        assert!(detail_screen.contains("Agy 1"), "{detail_screen}");
         assert!(
-            detail_screen.contains("Antigravity · gemini-pro · 运行中"),
+            detail_screen.contains("Agy · gemini-pro · 运行中"),
             "{detail_screen}"
         );
     }
@@ -3219,6 +3386,25 @@ mod tests {
         assert!(!task_screen.contains("运行中 2"), "{task_screen}");
         assert!(!task_screen.contains("空闲 1"), "{task_screen}");
 
+        app.monitor_idle = false;
+        assert_eq!(workbench_summary(&app.snapshot), "运行中 1");
+        assert!(text(&render(&app, 100, 20, monitor)).contains("gemini-pro"));
+        app.metadata = true;
+        assert!(text(&render(&app, 100, 35, sessions)).contains("父级  agy-root"));
+        app.snapshot.antigravity_associations.remove("agy:agy-root");
+        assert!(text(&render(&app, 100, 20, monitor)).contains("父会话未显示"));
+        app.snapshot
+            .antigravity_associations
+            .insert("agy:agy-root".into(), ("alpha".into(), "/alpha".into()));
+        for session in &mut app.snapshot.antigravity {
+            session.status = AntigravityState::Idle;
+        }
+        assert!(text(&render(&app, 100, 20, monitor)).contains("空闲会话 3 个已折叠"));
+        app.snapshot.antigravity_error = Some("offline".into());
+        assert!(text(&render(&app, 100, 20, monitor)).contains("gemini-flash"));
+        app.snapshot.antigravity_error = None;
+        app.snapshot.antigravity[1].status = AntigravityState::Busy;
+        app.snapshot.antigravity[2].status = AntigravityState::Busy;
         // 根会话也变为 Busy 时，整棵树依然只计运行中 1
         app.snapshot.antigravity[0].status = AntigravityState::Busy;
         assert_eq!(active_agy_groups(&app.snapshot, "alpha"), 1);
@@ -3228,12 +3414,9 @@ mod tests {
 
         // 监控面板展示父子层级，详情页标明 subagent
         let monitor_screen = text(&render(&app, 100, 20, monitor));
+        assert!(monitor_screen.contains("Agy 运行中"), "{monitor_screen}");
         assert!(
-            monitor_screen.contains("Antigravity 运行中"),
-            "{monitor_screen}"
-        );
-        assert!(
-            monitor_screen.contains("Antigravity subagent 运行中"),
+            monitor_screen.contains("Agy subagent 运行中"),
             "{monitor_screen}"
         );
         assert!(
@@ -3243,8 +3426,32 @@ mod tests {
         );
         let detail_screen = text(&render(&app, 80, 20, sessions));
         assert!(
-            detail_screen.contains("Antigravity subagent · gemini-flash · 运行中"),
+            detail_screen.contains("Agy subagent · gemini-flash · 运行中"),
             "{detail_screen}"
         );
+    }
+
+    #[test]
+    fn detail_deduplicates_identical_backend_error_to_preserve_zed_hint() {
+        let mut app = fixture();
+        app.snapshot.threads.clear();
+        app.thread = None;
+        app.registry_path =
+            "/private/var/folders/q2/p1t6rgxj5fj32g1dc7dmd49r0000gn/T/.tmp5Xhpro/registry.toml"
+                .into();
+        let error = format!(
+            "Agent 扩展不可用，旧状态过期：Twig 后台不可用；请执行 twig --config {} daemon start: No such file or directory (os error 2)",
+            app.registry_path.display()
+        );
+        app.snapshot.codex_error = Some(error.clone());
+        app.snapshot.claude_error = Some(error.clone());
+        app.snapshot.antigravity_error = Some(error);
+
+        let screen = text(&render(&app, 82, 16, sessions));
+        assert!(screen.contains("Agent 不可用："), "{screen}");
+        assert!(!screen.contains("Codex 不可用："), "{screen}");
+        assert!(!screen.contains("Claude 不可用"), "{screen}");
+        assert!(!screen.contains("Agy 状态不可用："), "{screen}");
+        assert!(screen.contains("[zed].ssh_host"), "{screen}");
     }
 }

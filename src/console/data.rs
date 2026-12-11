@@ -98,7 +98,8 @@ pub struct Request {
 impl Snapshot {
     fn backend_error(&mut self, error: String) {
         self.codex_error = Some(error.clone());
-        self.claude_error = Some(error);
+        self.claude_error = Some(error.clone());
+        self.antigravity_error = Some(error);
     }
 
     fn query_error(&mut self, request: &Request, error: String) {
@@ -604,18 +605,6 @@ pub fn for_task<'a>(
     result.sort_by(|a, b| a.priority().cmp(&b.priority()).then(a.id.cmp(&b.id)));
     result
 }
-pub fn summary<'a>(threads: impl Iterator<Item = &'a Thread>) -> String {
-    let mut counts = BTreeMap::new();
-    for thread in threads {
-        *counts.entry(thread.label()).or_insert(0) += 1;
-    }
-    counts
-        .into_iter()
-        .map(|(label, n)| format!("{label} {n}"))
-        .collect::<Vec<_>>()
-        .join(" · ")
-}
-
 pub fn repositories(registry_path: &Path) -> Result<(Vec<Repo>, Option<crate::zed::Config>)> {
     let mut config = registry::load(registry_path)?;
     let zed = config.zed.take();
@@ -917,10 +906,7 @@ fn collect(
     cancel: Arc<AtomicBool>,
     chat: Arc<Mutex<ChatNotifications>>,
 ) {
-    let mut snapshot = Snapshot {
-        codex_error: Some("尚未连接".into()),
-        ..Default::default()
-    };
+    let mut snapshot = Snapshot::default();
     let mut request = Request::default();
     let mut client: Option<Client> = None;
     let mut watched = saved.watched;
@@ -1513,6 +1499,7 @@ mod tests {
         snapshot.backend_error("disconnected".into());
         assert_eq!(snapshot.codex_error.as_deref(), Some("disconnected"));
         assert_eq!(snapshot.claude_error.as_deref(), Some("disconnected"));
+        assert_eq!(snapshot.antigravity_error.as_deref(), Some("disconnected"));
         assert!(snapshot.claude_notification_error.is_none());
     }
 
