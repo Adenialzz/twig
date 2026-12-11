@@ -1663,17 +1663,32 @@ fn sessions(frame: &mut Frame, area: Rect, app: &App) {
         );
     }
     let mut lines = Vec::new();
-    if let Some(error) = &app.snapshot.codex_error {
+    let shared_error = match (
+        &app.snapshot.codex_error,
+        &app.snapshot.claude_error,
+        &app.snapshot.antigravity_error,
+    ) {
+        (Some(a), Some(b), Some(c)) if a == b && b == c => Some(a.as_str()),
+        _ => None,
+    };
+    if let Some(error) = shared_error {
         lines.push(Line::styled(
-            format!("Codex 不可用：{}", safe(error)),
+            format!("Agent 不可用：{}", safe(error)),
             Style::default().fg(Color::DarkGray),
         ));
-    }
-    if let Some(error) = &app.snapshot.claude_error {
-        lines.push(Line::styled(
-            format!("Claude 不可用 / 旧状态过期：{}", safe(error)),
-            Style::default().fg(Color::DarkGray),
-        ));
+    } else {
+        if let Some(error) = &app.snapshot.codex_error {
+            lines.push(Line::styled(
+                format!("Codex 不可用：{}", safe(error)),
+                Style::default().fg(Color::DarkGray),
+            ));
+        }
+        if let Some(error) = &app.snapshot.claude_error {
+            lines.push(Line::styled(
+                format!("Claude 不可用 / 旧状态过期：{}", safe(error)),
+                Style::default().fg(Color::DarkGray),
+            ));
+        }
     }
     if let Some(error) = &app.snapshot.claude_notification_error {
         lines.push(Line::styled(
@@ -1699,7 +1714,9 @@ fn sessions(frame: &mut Frame, area: Rect, app: &App) {
             lines.push(field("目录", &session.cwd.display().to_string()));
         }
     }
-    if let Some(error) = &app.snapshot.antigravity_error {
+    if shared_error.is_none()
+        && let Some(error) = &app.snapshot.antigravity_error
+    {
         lines.push(Line::styled(
             format!("Agy 状态不可用：{}", safe(error)),
             Style::default().fg(Color::DarkGray),
@@ -3412,5 +3429,29 @@ mod tests {
             detail_screen.contains("Agy subagent · gemini-flash · 运行中"),
             "{detail_screen}"
         );
+    }
+
+    #[test]
+    fn detail_deduplicates_identical_backend_error_to_preserve_zed_hint() {
+        let mut app = fixture();
+        app.snapshot.threads.clear();
+        app.thread = None;
+        app.registry_path =
+            "/private/var/folders/q2/p1t6rgxj5fj32g1dc7dmd49r0000gn/T/.tmp5Xhpro/registry.toml"
+                .into();
+        let error = format!(
+            "Agent 扩展不可用，旧状态过期：Twig 后台不可用；请执行 twig --config {} daemon start: No such file or directory (os error 2)",
+            app.registry_path.display()
+        );
+        app.snapshot.codex_error = Some(error.clone());
+        app.snapshot.claude_error = Some(error.clone());
+        app.snapshot.antigravity_error = Some(error);
+
+        let screen = text(&render(&app, 82, 16, sessions));
+        assert!(screen.contains("Agent 不可用："), "{screen}");
+        assert!(!screen.contains("Codex 不可用："), "{screen}");
+        assert!(!screen.contains("Claude 不可用"), "{screen}");
+        assert!(!screen.contains("Agy 状态不可用："), "{screen}");
+        assert!(screen.contains("[zed].ssh_host"), "{screen}");
     }
 }
