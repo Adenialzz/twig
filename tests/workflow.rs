@@ -345,7 +345,9 @@ fn startup_commands_return_to_shell_and_ctrl_d_closes_panes() {
                 "-t",
                 pane,
                 "-l",
-                &format!("printf 'ready' > after-{index}"),
+                &format!(
+                    r"stty -opost; printf '\r\n12345\nMARK\r\n'; stty opost; printf 'ready' > after-{index}"
+                ),
             ]);
             f.mux(&["send-keys", "-t", pane, "Enter"]);
             let deadline = std::time::Instant::now() + std::time::Duration::from_secs(3);
@@ -360,6 +362,12 @@ fn startup_commands_return_to_shell_and_ctrl_d_closes_panes() {
                 );
                 std::thread::sleep(std::time::Duration::from_millis(20));
             }
+            // 关闭 PTY 输出转换后，单独的 LF 应保留上一行的光标列。
+            let screen = f.mux(&["capture-pane", "-p", "-S", "-", "-t", pane]);
+            assert!(
+                screen.contains("12345\n     MARK\n"),
+                "{shell} Pane {index} 换行后列位置错误：{screen:?}"
+            );
             f.mux(&["send-keys", "-t", pane, "C-d"]);
             let deadline = std::time::Instant::now() + std::time::Duration::from_secs(3);
             while f

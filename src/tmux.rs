@@ -175,8 +175,8 @@ pub fn ensure_window(
         path.to_str().unwrap(),
     ];
     if !layout.panes.is_empty() {
+        args.extend(crate::startup::PLACEHOLDER);
         args.extend([
-            "",
             ";",
             "set-option",
             "-w",
