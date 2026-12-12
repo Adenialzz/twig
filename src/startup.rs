@@ -7,6 +7,11 @@ use anyhow::{Context, Result, ensure};
 use serde::{Deserialize, Serialize};
 use std::fs;
 
+// tmux 3.8 用空命令创建的 Pane 在 respawn 后仍会把 LF 当作回车换行。
+// 用立即退出的进程占位，布局完成前由 remain-on-exit 保留 Pane。
+// 传多个参数让 tmux 直接执行，避免占位时额外调用用户的 default-shell -c。
+pub(crate) const PLACEHOLDER: [&str; 2] = ["/usr/bin/env", "true"];
+
 #[derive(Clone, Default, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct Layout {
@@ -110,7 +115,7 @@ impl Layout {
                 _ => "-v",
             };
             let size = format!("{}%", pane.percent.unwrap_or(50));
-            ids.push(tmux(&[
+            let mut args = vec![
                 "split-window",
                 "-d",
                 "-P",
@@ -123,8 +128,9 @@ impl Layout {
                 &size,
                 "-c",
                 path,
-                "",
-            ])?);
+            ];
+            args.extend(PLACEHOLDER);
+            ids.push(tmux(&args)?);
         }
         let shell = tmux(&["show-options", "-Av", "-t", window, "default-shell"])?;
         for (pane, id) in self.panes.iter().zip(&ids) {
