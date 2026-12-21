@@ -40,9 +40,17 @@ fn install_restart_uses_installed_binary_and_never_restarts_after_failed_install
             .output()
             .unwrap()
     };
+    script(&bin.join("tmux"), "#!/bin/sh\necho tmux 3.6a\n");
+    let result = run("install-restart", false);
+    assert!(!result.status.success());
+    let error = String::from_utf8_lossy(&result.stderr);
+    assert!(error.contains("3.6a"), "{error}");
+    assert!(!log.exists());
+    script(&bin.join("tmux"), "#!/bin/sh\necho tmux 3.8\n");
     assert!(run("install", false).status.success());
     assert_eq!(fs::read_to_string(&log).unwrap(), "install\n");
     fs::write(&log, "").unwrap();
+    script(&bin.join("tmux"), "#!/bin/sh\necho tmux 3.10\n");
     let result = run("install-restart", false);
     assert!(
         result.status.success(),

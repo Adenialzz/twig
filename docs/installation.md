@@ -8,7 +8,9 @@ tmux 3.8 是当前支持基线：Ubuntu 24.04 和 macOS Tahoe 26（Apple Silicon
 
 tmux 3.4 已确认会因缺少工作台查询的光标信息而失败；3.5–3.7 系列未完整验收，不承诺支持。历史上用 tmux 3.6a 运行过早期功能，不代表当前工作台兼容它。
 
-安装前检查：
+`make install` 和 `make install-restart` 在编译前检查 PATH 中的 tmux。缺失或版本低于 3.8 时终止安装，不重启 Twig 后台。直接使用 `cargo install` 会跳过这一步。进入工作台前，Twig 还会检查目标 tmux 服务端版本，版本不满足要求时保留会话并提示升级。
+
+手动检查客户端版本：
 
 ```sh
 tmux -V

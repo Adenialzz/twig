@@ -31,6 +31,8 @@ Console 表单查询在独立线程完成，等待时可按 Esc 取消；项目�
 make install
 ```
 
+`make install` 和 `make install-restart` 在编译前检查 tmux 客户端版本。进入工作台时还会检查实际连接的服务端版本，两者都需要达到 3.8。
+
 已有手动启动的后台，日常更新可用 `make install-restart` 一次完成安装和保留环境重启；仅重启用 `twig daemon restart`。首次升级到支持此命令的版本需先从原环境 stop/start 一次。托管实例使用服务管理器重启，详见 [后台指南](docs/daemon.md)。
 
 确保 `~/.cargo/bin` 在 `PATH` 中。此命令安装 Twig，并将主控 skill 复制更新到 `~/.twig/controller/workspace/.agents/skills/twig-controller/`，不写入 Codex 主目录。

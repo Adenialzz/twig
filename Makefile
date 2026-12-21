@@ -6,6 +6,10 @@ build:
 	cargo build --release --locked
 
 install:
+	@command -v tmux >/dev/null || { echo '未找到 tmux，请先安装 tmux 3.8 或更新版本。' >&2; exit 1; }
+	@version=$$(tmux -V) || exit 1; \
+	printf '%s\n' "$$version" | awk -F '[ .]' '/^tmux [0-9]+\.[0-9]+[a-z]?$$/ && ($$2+0 > 3 || ($$2+0 == 3 && $$3+0 >= 8)) { ok=1 } END { exit !ok }' || { \
+		echo "Twig 需要 tmux >= 3.8，当前为 $${version}。macOS 可用 brew upgrade tmux 升级。运行中的服务端不会自动升级。" >&2; exit 1; }
 	cargo install --path . --locked
 	install -d "$(HOME)/.twig/controller/workspace/.agents/skills/twig-controller"
 	install -m 644 skills/twig-controller/SKILL.md "$(HOME)/.twig/controller/workspace/.agents/skills/twig-controller/SKILL.md"
