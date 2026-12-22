@@ -84,18 +84,39 @@ struct Client {
     closed: bool,
 }
 
+fn check_server_version(version: &str) -> Result<()> {
+    let number = version.trim_end_matches(|c: char| c.is_ascii_lowercase());
+    let parsed = number
+        .split_once('.')
+        .and_then(|(major, minor)| Some((major.parse::<u32>().ok()?, minor.parse::<u32>().ok()?)));
+    ensure!(
+        parsed.is_some_and(|v| v >= (3, 8)),
+        "工作台需要 tmux 服务端 >= 3.8，当前版本为 {version}。升级客户端后，请先妥善处理现有任务，再重启 tmux 服务端。"
+    );
+    Ok(())
+}
+
 impl Client {
     fn connect(args: &Args) -> Result<Self> {
         // has-session 不启动 server，也不隐式创建会话。
         let status = args
             .command()
-            .args(["has-session", "-t", &format!("={}", args.session)])
+            .args([
+                "has-session",
+                "-t",
+                &format!("={}", args.session),
+                ";",
+                "display-message",
+                "-p",
+                "#{version}",
+            ])
             .output()?;
         ensure!(
             status.status.success(),
             "无法连接指定 tmux 会话：{}",
             String::from_utf8_lossy(&status.stderr).trim()
         );
+        check_server_version(std::str::from_utf8(&status.stdout)?.trim())?;
         let mut child = args
             .command()
             .args(["-C", "attach-session", "-t", &format!("={}", args.session)])
@@ -1513,6 +1534,17 @@ fn run_inner(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn workbench_requires_supported_server_version() {
+        for version in ["3.6a", "3.7", "unknown", ""] {
+            let error = check_server_version(version).unwrap_err().to_string();
+            assert!(error.contains("服务端 >= 3.8") && error.contains(version));
+        }
+        for version in ["3.8", "3.8a", "3.10", "4.0"] {
+            check_server_version(version).unwrap();
+        }
+    }
 
     #[test]
     fn wheel_protocols_preserve_coordinates_and_modifiers() {
