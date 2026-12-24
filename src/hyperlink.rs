@@ -13,6 +13,7 @@ use std::io::{self, Write};
 
 pub const LABEL: &str = "用 Zed 打开 ↗";
 
+#[derive(Debug, PartialEq, Eq)]
 pub struct Link {
     pub area: Rect,
     pub url: String,
@@ -34,7 +35,9 @@ impl Painter {
             let area = link.area;
             let mut expected = Buffer::empty(area);
             expected.set_string(area.x, area.y, LABEL, ratatui::style::Style::default());
-            buffer.area.contains((area.x, area.y).into())
+            area.width > 0
+                && area.height > 0
+                && buffer.area.contains((area.x, area.y).into())
                 && buffer.area.contains((area.right() - 1, area.y).into())
                 && (area.x..area.right())
                     .all(|x| buffer[(x, area.y)].symbol() == expected[(x, area.y)].symbol())
@@ -59,11 +62,15 @@ impl Painter {
 }
 
 fn paint(output: &mut impl Write, buffer: &Buffer, area: Rect) -> io::Result<()> {
+    if area.is_empty() {
+        return Ok(());
+    }
     // 跳过宽字符的续格，不能用空格覆盖中文的后半格。
     let mut cells = Vec::new();
     for y in area.y..area.bottom() {
         let mut x = buffer.area.x;
-        while x < area.right() {
+        let right = area.right().min(buffer.area.right());
+        while x < right {
             let cell = &buffer[(x, y)];
             let width = unicode_width::UnicodeWidthStr::width(cell.symbol()).max(1) as u16;
             if x + width > area.x {
@@ -114,6 +121,13 @@ mod tests {
         output.clear();
         painter
             .draw(&mut output, &Buffer::empty(Rect::new(0, 0, 3, 1)), None)
+            .unwrap();
+        assert!(painter.previous.is_none());
+        // 同行但旧链接完全落在新窗口右侧之外时，不能越界访问 buffer。
+        painter.previous = Some(Rect::new(30, 1, 5, 1));
+        output.clear();
+        painter
+            .draw(&mut output, &Buffer::empty(Rect::new(0, 0, 20, 3)), None)
             .unwrap();
         assert!(painter.previous.is_none());
     }

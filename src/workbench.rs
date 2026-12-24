@@ -795,9 +795,10 @@ fn draw(
     frame: &mut ratatui::Frame,
     panes: &[Pane],
     status: &str,
+    zed_url: Option<&str>,
     selection: Option<&Selection>,
     prefix: bool,
-) {
+) -> Option<crate::hyperlink::Link> {
     let area = frame.area();
     let buffer = frame.buffer_mut();
     for pane in panes {
@@ -913,7 +914,54 @@ fn draw(
     frame.render_widget(Paragraph::new("").style(style), bar);
     let hint_width = ratatui::text::Line::from(hint).width() as u16;
     let label_width = ratatui::text::Line::from(label.as_str()).width() as u16;
-    if prefix || label_width + hint_width + 3 <= bar.width {
+    let mut zed_link = None;
+    if !prefix
+        && area.height > 0
+        && let Some(url) = zed_url
+    {
+        let zed_width = ratatui::text::Line::from(crate::hyperlink::LABEL).width() as u16;
+        let sep = " · ";
+        let sep_width = ratatui::text::Line::from(sep).width() as u16;
+        let right_width = zed_width + sep_width + hint_width;
+        let zed_style = style.add_modifier(Modifier::BOLD | Modifier::UNDERLINED);
+        if label_width + right_width + 3 <= bar.width {
+            let zed_x = bar.right() - right_width;
+            let zed_area = Rect::new(zed_x, bar.y, zed_width, 1);
+            frame.render_widget(
+                Paragraph::new(crate::hyperlink::LABEL).style(zed_style),
+                zed_area,
+            );
+            frame.render_widget(
+                Paragraph::new(format!("{sep}{hint}")).style(style.add_modifier(Modifier::BOLD)),
+                Rect::new(zed_x + zed_width, bar.y, sep_width + hint_width, 1),
+            );
+            frame.render_widget(
+                Paragraph::new(label).style(style),
+                Rect::new(0, bar.y, zed_x.saturating_sub(1), 1),
+            );
+            zed_link = Some(crate::hyperlink::Link {
+                area: zed_area,
+                url: url.to_owned(),
+            });
+        } else if bar.width >= zed_width + 4 {
+            let zed_x = bar.right() - zed_width;
+            let zed_area = Rect::new(zed_x, bar.y, zed_width, 1);
+            frame.render_widget(
+                Paragraph::new(crate::hyperlink::LABEL).style(zed_style),
+                zed_area,
+            );
+            frame.render_widget(
+                Paragraph::new(label).style(style),
+                Rect::new(0, bar.y, zed_x.saturating_sub(1), 1),
+            );
+            zed_link = Some(crate::hyperlink::Link {
+                area: zed_area,
+                url: url.to_owned(),
+            });
+        } else {
+            frame.render_widget(Paragraph::new(label).style(style), bar);
+        }
+    } else if prefix || label_width + hint_width + 3 <= bar.width {
         let width = hint_width.min(bar.width);
         frame.render_widget(
             Paragraph::new(hint).style(style.add_modifier(Modifier::BOLD)),
@@ -936,6 +984,7 @@ fn draw(
     {
         frame.set_cursor_position((pane.rect.x + x, pane.rect.y + y));
     }
+    zed_link
 }
 
 fn key_name(key: event::KeyEvent) -> Option<String> {
@@ -1052,6 +1101,7 @@ pub fn standalone(socket: PathBuf, session: String) -> Result<()> {
         &mut |_, _| anyhow::bail!("实验工作台没有任务登记表"),
         &mut |_, _, _| Status {
             text: "twig 实验工作台".into(),
+            zed_url: None,
             notification: None,
             chat_notification: false,
             unread: Vec::new(),
@@ -1064,6 +1114,7 @@ pub fn standalone(socket: PathBuf, session: String) -> Result<()> {
 #[derive(Default, PartialEq, Eq)]
 pub struct Status {
     pub text: String,
+    pub zed_url: Option<String>,
     pub notification: Option<crate::notification::CompletionNotice>,
     pub chat_notification: bool,
     pub unread: Vec<UnreadTask>,
@@ -1161,6 +1212,7 @@ fn run_inner(
     let mut label = Status::default();
     let mut notice = String::new();
     let mut copy_notice: Option<clipboard::Notice> = None;
+    let mut hyperlinks = crate::hyperlink::Painter::default();
     let mut dirty = true;
     let mut pending = HashSet::new();
     let mut refreshed = Instant::now();
@@ -1255,11 +1307,13 @@ fn run_inner(
                 execute!(terminal.backend_mut(), pane.cursor_style)?;
             }
             let name = name.chars().filter(|c| !c.is_control()).collect::<String>();
-            terminal.draw(|frame| {
-                draw(
+            let mut zed_link = None;
+            let completed = terminal.draw(|frame| {
+                zed_link = draw(
                     frame,
                     &panes,
                     &format!("{notice}{name} · {}", label.text),
+                    label.zed_url.as_deref(),
                     selection.as_ref(),
                     prefix,
                 );
@@ -1275,6 +1329,12 @@ fn run_inner(
                     picker.draw(frame, &label.unread, label.running.as_deref());
                 }
             })?;
+            let link = if selection.is_none() && task_picker.is_none() {
+                zed_link
+            } else {
+                None
+            };
+            hyperlinks.draw(&mut io::stdout(), completed.buffer, link.as_ref())?;
             dirty = false;
         }
         if queued_input.is_none() && !event::poll(Duration::from_millis(16))? {
@@ -2091,7 +2151,9 @@ mod tests {
         };
         let mut terminal = Terminal::new(ratatui::backend::TestBackend::new(30, 8)).unwrap();
         terminal
-            .draw(|frame| draw(frame, &[pane], "twig", None, false))
+            .draw(|frame| {
+                draw(frame, &[pane], "twig", None, None, false);
+            })
             .unwrap();
         let buffer = terminal.backend().buffer();
         assert_eq!(buffer[(2, 1)].symbol(), "中");
@@ -2127,7 +2189,9 @@ mod tests {
         };
         let mut terminal = Terminal::new(ratatui::backend::TestBackend::new(20, 6)).unwrap();
         terminal
-            .draw(|frame| draw(frame, &[pane], "twig", None, false))
+            .draw(|frame| {
+                draw(frame, &[pane], "twig", None, None, false);
+            })
             .unwrap();
         let buffer = terminal.backend().buffer();
         for y in 0..3 {
@@ -2190,5 +2254,66 @@ mod tests {
         );
         assert_eq!(key_name(alt_key), None);
         assert_eq!(key_bytes(alt_key), Some(vec![27, 0x08]));
+    }
+
+    #[test]
+    fn status_bar_renders_zed_link_and_hides_on_prefix_or_tiny_width() {
+        let pane = Pane {
+            id: "%0".into(),
+            rect: Rect::new(0, 0, 12, 3),
+            active: true,
+            parser: TerminalState::new(3, 12, 0),
+            cursor: None,
+            cursor_style: crossterm::cursor::SetCursorStyle::DefaultUserShape,
+            scroll_offset: 0,
+            title: "shell".into(),
+        };
+        let url = "zed://ssh/devbox/repo/worktree";
+        let render = |width, zed_url: Option<&str>, prefix| {
+            let mut terminal = Terminal::new(ratatui::backend::TestBackend::new(width, 6)).unwrap();
+            let mut link = None;
+            let completed = terminal
+                .draw(|frame| {
+                    link = draw(
+                        frame,
+                        std::slice::from_ref(&pane),
+                        "auth · demo · 全局 Agent 全部空闲",
+                        zed_url,
+                        None,
+                        prefix,
+                    );
+                })
+                .unwrap();
+            (completed.buffer.clone(), link)
+        };
+
+        // 宽屏同时展示「用 Zed 打开 ↗」与右侧快捷键提示，并输出 OSC 8。
+        let (wide, link) = render(120, Some(url), false);
+        let link = link.expect("wide bar should expose zed link");
+        assert_eq!(link.url, url);
+        let mut painter = crate::hyperlink::Painter::default();
+        let mut output = Vec::new();
+        painter.draw(&mut output, &wide, Some(&link)).unwrap();
+        assert!(String::from_utf8_lossy(&output).contains(&format!("\x1b]8;;{url}\x1b\\")));
+
+        // 中等窄屏放不下完整提示时，保留右侧「用 Zed 打开 ↗」。
+        let (narrow, narrow_link) = render(45, Some(url), false);
+        let narrow_link = narrow_link.expect("narrow bar should keep zed link");
+        assert_eq!(narrow_link.area.right(), 45);
+        output.clear();
+        painter
+            .draw(&mut output, &narrow, Some(&narrow_link))
+            .unwrap();
+        assert!(String::from_utf8_lossy(&output).contains(&format!("\x1b]8;;{url}\x1b\\")));
+
+        // 前缀模式、未配置和极窄终端均不提供链接，并清除旧链接。
+        let (prefixed, prefix_link) = render(120, Some(url), true);
+        assert!(prefix_link.is_none());
+        output.clear();
+        painter.draw(&mut output, &prefixed, None).unwrap();
+        assert!(!String::from_utf8_lossy(&output).contains("zed://"));
+
+        assert!(render(120, None, false).1.is_none());
+        assert!(render(8, Some(url), false).1.is_none());
     }
 }

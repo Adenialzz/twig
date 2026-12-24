@@ -388,7 +388,6 @@ const HELP: [(&str, &[(&str, &str)]); 5] = [
             ("PgUp / PgDn", "滚动详情"),
             ("H", "切换已加载与历史会话"),
             ("] / a", "历史下一页 / 包含子目录"),
-            ("Cmd/Ctrl+点击", "用 Zed 打开（需配置 [zed].ssh_host）"),
         ],
     ),
     (
@@ -401,6 +400,10 @@ const HELP: [(&str, &[(&str, &str)]); 5] = [
             ("Shift-PgUp/PgDn", "浏览 Pane 历史"),
             ("Ctrl-W Ctrl-W", "向程序发送 Ctrl-W（Shell 删词）"),
             ("Ctrl-C", "发送给程序，不退出工作台"),
+            (
+                "Cmd/Ctrl+点击",
+                "底栏「用 Zed 打开 ↗」（需配置 [zed].ssh_host）",
+            ),
         ],
     ),
     (
@@ -1519,54 +1522,12 @@ fn field(label: &str, value: &str) -> Line<'static> {
     ])
 }
 
-pub fn zed_link(area: Rect, app: &App) -> Option<super::hyperlink::Link> {
-    if area.width < 38
-        || area.height < 12
-        || (stacked(area) && app.focus != 2)
-        || app.help
-        || app.form.is_some()
-        || app.searching
-        || app.snapshot.registry_error.is_some()
-    {
-        return None;
-    }
-    let inner = panels(area, app)[2].inner(ratatui::layout::Margin::new(1, 1));
-    let width = Line::from(super::hyperlink::LABEL).width() as u16;
-    if inner.width < width || inner.height == 0 {
-        return None;
-    }
-    Some(super::hyperlink::Link {
-        area: Rect::new(inner.x, inner.y, width, 1),
-        url: app.snapshot.zed.as_ref()?.link(&app.task()?.path).ok()?,
-    })
-}
-
-// 详情顶部：已配置时为 Zed 链接（位置与 zed_link 一致），其后是工作目录和工作区异常。
+// 详情顶部：工作目录和工作区异常。
 fn detail_header(app: &App) -> Vec<Line<'static>> {
     let Some(task) = app.task() else {
         return Vec::new();
     };
-    let mut lines = Vec::new();
-    if app.snapshot.registry_error.is_some() {
-        lines.push(Line::styled(
-            "Zed 不可用：请先修正用户配置错误",
-            Style::default().fg(Color::Red),
-        ));
-    } else if let Some(config) = &app.snapshot.zed {
-        lines.push(match config.link(&task.path) {
-            Ok(_) => Line::styled(
-                super::hyperlink::LABEL,
-                Style::default()
-                    .fg(Color::Cyan)
-                    .add_modifier(Modifier::UNDERLINED),
-            ),
-            Err(error) => Line::styled(
-                format!("Zed：{}", safe(&error.to_string())),
-                Style::default().fg(Color::Red),
-            ),
-        });
-    }
-    lines.push(field("工作目录", &tilde(&task.path)));
+    let mut lines = vec![field("工作目录", &tilde(&task.path))];
     if let Some(error) = &task.error {
         lines.push(Line::styled(
             format!("! 工作区异常：{}", safe(error)),
@@ -1844,16 +1805,6 @@ fn sessions(frame: &mut Frame, area: Rect, app: &App) {
                 Style::default().fg(Color::Red),
             ));
         }
-    }
-    if app.task().is_some() && app.snapshot.zed.is_none() && app.snapshot.registry_error.is_none() {
-        lines.push(Line::default());
-        lines.push(Line::styled(
-            format!(
-                "Zed：在 {} 设置 [zed].ssh_host 后可点击打开",
-                safe(&tilde(&app.registry_path))
-            ),
-            Style::default().fg(Color::DarkGray),
-        ));
     }
     frame.render_widget(
         Paragraph::new(Text::from(lines))
@@ -2333,40 +2284,6 @@ mod tests {
     use super::*;
     use ratatui::{Terminal, backend::TestBackend, buffer::Buffer};
     use serde_json::json;
-
-    #[test]
-    fn zed_entry_uses_selected_task_and_respects_visibility() {
-        let mut app = fixture();
-        app.registry_path = "/custom/twig.toml".into();
-        let area = Rect::new(0, 0, 140, 40);
-        assert!(zed_link(area, &app).is_none());
-        let output = text(&render(&app, 140, 40, |frame, _, app| draw(frame, app)));
-        assert!(output.contains("[zed].ssh_host"));
-        assert!(output.contains("/custom/twig.toml"));
-        app.snapshot.zed = Some(crate::zed::Config {
-            ssh_host: "devbox".into(),
-        });
-        let link = zed_link(area, &app).unwrap();
-        assert_eq!(
-            link.url,
-            format!("zed://ssh/devbox{}", app.task().unwrap().path.display())
-        );
-        let buffer = render(&app, 140, 40, |frame, _, app| draw(frame, app));
-        let mut output = Vec::new();
-        super::super::hyperlink::Painter::default()
-            .draw(&mut output, &buffer, Some(&link))
-            .unwrap();
-        assert!(String::from_utf8_lossy(&output).contains(&link.url));
-        app.focus = 1;
-        assert!(zed_link(Rect::new(0, 0, 65, 24), &app).is_none());
-        app.focus = 2;
-        assert!(zed_link(Rect::new(0, 0, 65, 24), &app).is_some());
-        app.help = true;
-        assert!(zed_link(area, &app).is_none());
-        app.help = false;
-        app.snapshot.registry_error = Some("bad config".into());
-        assert!(zed_link(area, &app).is_none());
-    }
 
     #[test]
     fn form_selection_uses_only_the_visible_dialog_in_all_four_forms() {
@@ -3432,17 +3349,11 @@ mod tests {
     }
 
     #[test]
-    fn detail_deduplicates_identical_backend_error_to_preserve_zed_hint() {
+    fn detail_deduplicates_identical_backend_error_and_omits_zed_entry() {
         let mut app = fixture();
         app.snapshot.threads.clear();
         app.thread = None;
-        app.registry_path =
-            "/private/var/folders/q2/p1t6rgxj5fj32g1dc7dmd49r0000gn/T/.tmp5Xhpro/registry.toml"
-                .into();
-        let error = format!(
-            "Agent 扩展不可用，旧状态过期：Twig 后台不可用；请执行 twig --config {} daemon start: No such file or directory (os error 2)",
-            app.registry_path.display()
-        );
+        let error = "Agent 扩展不可用，旧状态过期：Twig 后台不可用；请执行 twig --config /tmp/registry.toml daemon start: No such file or directory (os error 2)".to_string();
         app.snapshot.codex_error = Some(error.clone());
         app.snapshot.claude_error = Some(error.clone());
         app.snapshot.antigravity_error = Some(error);
@@ -3452,6 +3363,7 @@ mod tests {
         assert!(!screen.contains("Codex 不可用："), "{screen}");
         assert!(!screen.contains("Claude 不可用"), "{screen}");
         assert!(!screen.contains("Agy 状态不可用："), "{screen}");
-        assert!(screen.contains("[zed].ssh_host"), "{screen}");
+        assert!(!screen.contains("[zed].ssh_host"), "{screen}");
+        assert!(!screen.contains("Zed"), "{screen}");
     }
 }
