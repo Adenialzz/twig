@@ -43,8 +43,6 @@ pub struct Repo {
 }
 #[derive(Clone, Default, serde::Serialize, serde::Deserialize)]
 pub struct Snapshot {
-    #[serde(default)]
-    pub zed: Option<crate::zed::Config>,
     pub repos: Vec<Repo>,
     pub registry_error: Option<String>,
     #[serde(with = "crate::daemon::time")]
@@ -158,7 +156,6 @@ impl Updates {
     }
     fn merge(snapshot: &mut Snapshot, core: &Snapshot) {
         snapshot.repos = core.repos.clone();
-        snapshot.zed = core.zed.clone();
         snapshot.registry_error = core.registry_error.clone();
         snapshot.registry_checked = core.registry_checked;
     }
@@ -433,7 +430,7 @@ impl Drop for Worker {
 
 fn refresh_registry(snapshot: &mut Snapshot, registry: &Path) {
     match repositories(registry) {
-        Ok((mut repos, zed)) => {
+        Ok(mut repos) => {
             for repo in &mut repos {
                 if let Some(old) = snapshot
                     .repos
@@ -458,12 +455,10 @@ fn refresh_registry(snapshot: &mut Snapshot, registry: &Path) {
                 }
             }
             snapshot.repos = repos;
-            snapshot.zed = zed;
             snapshot.registry_error = None;
             snapshot.registry_checked = Some(Instant::now());
         }
         Err(error) => {
-            snapshot.zed = None;
             snapshot.registry_error = Some(format!("登记表读取失败，旧数据过期：{error:#}"));
         }
     }
@@ -605,9 +600,8 @@ pub fn for_task<'a>(
     result.sort_by(|a, b| a.priority().cmp(&b.priority()).then(a.id.cmp(&b.id)));
     result
 }
-pub fn repositories(registry_path: &Path) -> Result<(Vec<Repo>, Option<crate::zed::Config>)> {
-    let mut config = registry::load(registry_path)?;
-    let zed = config.zed.take();
+pub fn repositories(registry_path: &Path) -> Result<Vec<Repo>> {
+    let config = registry::load(registry_path)?;
     let repos = config
         .into_recent_projects()
         .into_iter()
@@ -666,7 +660,7 @@ pub fn repositories(registry_path: &Path) -> Result<(Vec<Repo>, Option<crate::ze
             Ok(repo)
         })
         .collect::<Result<Vec<_>>>()?;
-    Ok((repos, zed))
+    Ok(repos)
 }
 
 struct GitScan {
@@ -1680,7 +1674,7 @@ mod tests {
     fn broken_project_does_not_hide_others_or_create_registry() {
         let dir = tempfile::tempdir().unwrap();
         let registry = dir.path().join("registry.toml");
-        assert!(repositories(&registry).unwrap().0.is_empty());
+        assert!(repositories(&registry).unwrap().is_empty());
         assert!(!registry.exists());
         std::fs::write(
             &registry,
@@ -1690,7 +1684,7 @@ mod tests {
             ),
         )
         .unwrap();
-        let repos = repositories(&registry).unwrap().0;
+        let repos = repositories(&registry).unwrap();
         assert_eq!(repos.len(), 1);
         assert!(repos[0].error.is_some());
         assert!(!dir.path().join("missing").exists());

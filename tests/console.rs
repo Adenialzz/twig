@@ -1084,13 +1084,17 @@ fn noninteractive_console_is_explicit_and_completion_remains_readonly() {
     assert!(!f.registry.exists());
 }
 #[test]
-fn zed_links_follow_tasks_and_config_without_writing_registry() {
+fn zed_links_render_in_workbench_and_follow_tasks_and_config() {
     let f = Fixture::core();
     f.init();
     let original = fs::read_to_string(&f.registry).unwrap();
     let configured = format!("[zed]\nssh_host = 'me@devbox:2222'\n{original}");
     fs::write(&f.registry, &configured).unwrap();
-    let mut p = f.terminal(false);
+    let state: serde_json::Value = serde_json::from_slice(
+        &fs::read(support::project_dir(&f.repo, &f.registry).join("state.json")).unwrap(),
+    )
+    .unwrap();
+    let auth_path = std::path::PathBuf::from(state["auth"]["path"].as_str().unwrap());
     let wait_link = |p: &mut Pty, path: &std::path::Path| {
         let url = format!("\x1b]8;;zed://ssh/me@devbox:2222{}\x1b\\", path.display());
         let start = Instant::now();
@@ -1108,26 +1112,71 @@ fn zed_links_follow_tasks_and_config_without_writing_registry() {
             thread::sleep(Duration::from_millis(20));
         }
     };
-    p.wait_screen("用 Zed 打开 ↗");
-    p.send(b"2/main\r");
-    wait_link(&mut p, &f.repo);
-    p.clear_output();
-    p.send(b"/auth\r");
-    let state: serde_json::Value = serde_json::from_slice(
-        &fs::read(support::project_dir(&f.repo, &f.registry).join("state.json")).unwrap(),
-    )
-    .unwrap();
-    wait_link(
-        &mut p,
-        std::path::Path::new(state["auth"]["path"].as_str().unwrap()),
-    );
+
+    // Console 导航页不展示 Zed 入口或未配置提示，也不输出 OSC 8。
+    let mut p = f.terminal(false);
+    p.wait_screen("工作目录");
+    assert!(!p.screen_text().contains("用 Zed 打开 ↗"));
+    assert!(!p.screen_text().contains("[zed].ssh_host"));
+    assert!(!String::from_utf8_lossy(&p.bytes).contains("zed://"));
     assert_eq!(fs::read_to_string(&f.registry).unwrap(), configured);
-    fs::write(&f.registry, &original).unwrap();
-    p.send(b"r");
-    p.wait_screen("[zed].ssh_host");
+
+    // 进入 main 主工作目录工作台，底栏显示「用 Zed 打开 ↗」并指向主目录。
+    p.send(b"2/main\r");
+    p.wait_screen("工作目录");
+    p.clear_output();
+    p.send(b"\r");
+    p.wait_screen("用 Zed 打开 ↗");
+    wait_link(&mut p, &f.repo);
+
+    // 返回导航页再进入 auth 任务工作台，底栏链接切换到 auth Worktree。
+    p.send(b"\x17d");
+    p.wait_screen("任务 / ");
+    p.send(b"2/auth\r");
+    p.wait_screen("工作目录");
+    p.clear_output();
+    p.send(b"\r");
+    p.wait_screen("用 Zed 打开 ↗");
+    wait_link(&mut p, &auth_path);
+
+    // 在工作台内通过 Ctrl-W n 切换窗口，链接跟随切回 main。
+    p.clear_output();
+    p.send(b"\x17n");
+    wait_link(&mut p, &f.repo);
+
+    // 在工作台内移除 [zed] 配置后自动隐藏入口且不再输出旧链接。
+    let without_zed = fs::read_to_string(&f.registry)
+        .unwrap()
+        .lines()
+        .filter(|line| !line.starts_with("[zed]") && !line.starts_with("ssh_host"))
+        .collect::<Vec<_>>()
+        .join("\n")
+        + "\n";
+    fs::write(&f.registry, &without_zed).unwrap();
+    p.wait_screen_absent("用 Zed 打开 ↗");
+    p.clear_output();
+    p.send(b"\x17d");
+    p.wait_screen("任务 / ");
+    assert!(!p.screen_text().contains("[zed].ssh_host"));
+    assert!(!String::from_utf8_lossy(&p.bytes).contains("zed://"));
     p.send(b"q");
     p.wait("TERMINAL_RESTORED:0");
-    assert_eq!(fs::read_to_string(&f.registry).unwrap(), original);
+
+    // 直接 twig open 进入工作台（不先经过 Console 浏览），首帧即可提供 Zed 链接。
+    fs::write(&f.registry, &configured).unwrap();
+    let mut command = Command::new("sh");
+    f.env(&mut command);
+    command.args([
+        "-c",
+        "\"$TWIG_TEST_BIN\" --config \"$TWIG_TEST_CONFIG\" open demo auth; printf '\\nTERMINAL_RESTORED:%s\\n' $?",
+    ]);
+    let mut direct = Pty::spawn(command);
+    direct.wait_screen("用 Zed 打开 ↗");
+    wait_link(&mut direct, &auth_path);
+    direct.send(b"\x17d");
+    direct.wait_screen("任务 / ");
+    direct.send(b"q");
+    direct.wait("TERMINAL_RESTORED:0");
 }
 
 #[test]

@@ -1,7 +1,6 @@
 use twig_cli::notification::{PickerAction, RecentTask, TaskPicker};
 pub(crate) mod data;
 pub(crate) mod form;
-mod hyperlink;
 pub(crate) mod inbox;
 pub(crate) mod notifications;
 pub(crate) mod query;
@@ -52,7 +51,6 @@ pub(super) struct App {
     scroll: u16,
     message: Option<String>,
     initial_cwd: PathBuf,
-    registry_path: PathBuf,
     located: bool,
     form: Option<form::Form>,
     pending_selection: Option<(String, String)>,
@@ -99,7 +97,6 @@ impl App {
             scroll: 0,
             message: None,
             initial_cwd: cwd,
-            registry_path: PathBuf::from("~/.twig/config.toml"),
             located: false,
             form: None,
             pending_selection: None,
@@ -626,6 +623,25 @@ fn recent_target(
     Ok(next)
 }
 
+fn task_path(registry: &std::path::Path, project: &str, task: &str) -> Option<PathBuf> {
+    if task.is_empty() {
+        return None;
+    }
+    let entry = crate::registry::entry(registry, project).ok()?;
+    let repo =
+        crate::config::Project::discover_at(&crate::registry::expand(&entry.path).ok()?, registry)
+            .ok()?;
+    if task == "main" {
+        Some(repo.config().ok()?.main)
+    } else {
+        repo.state().ok()?.remove(task).map(|feature| feature.path)
+    }
+}
+
+fn load_zed(registry: &std::path::Path) -> Option<crate::zed::Config> {
+    crate::registry::load(registry).ok().and_then(|r| r.zed)
+}
+
 fn open_terminal(
     app: &mut App,
     terminal: &mut Terminal<CrosstermBackend<io::Stdout>>,
@@ -640,6 +656,9 @@ fn open_terminal(
     let mut usage_error = None;
     let result = loop {
         let mut recorded = None;
+        let mut cached_path = None;
+        let mut zed = load_zed(registry);
+        let mut zed_checked = Instant::now();
         let mut running_tasks = None;
         let initial_task = app.task.clone();
         let result = twig_cli::workbench::run(
@@ -654,6 +673,12 @@ fn open_terminal(
                     usage_error = crate::core::record_use(registry, &target.project, task)
                         .err()
                         .map(|error| format!("{error:#}"));
+                    cached_path = task_path(registry, &target.project, task);
+                    zed = load_zed(registry);
+                    zed_checked = Instant::now();
+                } else if zed_checked.elapsed() >= Duration::from_secs(1) {
+                    zed = load_zed(registry);
+                    zed_checked = Instant::now();
                 }
                 if let Some(notice) = jump.take() {
                     app.notifications.dismiss(&notice);
@@ -669,8 +694,9 @@ fn open_terminal(
                     .find(|r| r.name == target.project)
                     .and_then(|r| r.tasks.iter().find(|t| t.name == task))
                     .map(|t| t.path.clone())
+                    .or_else(|| cached_path.clone())
                     .or_else(|| {
-                        (window == target.window)
+                        (!task.is_empty() && window == target.window)
                             .then(|| initial_task.clone())
                             .flatten()
                     });
@@ -680,6 +706,10 @@ fn open_terminal(
                         .as_deref()
                         .map(|path| (target.project.as_str(), path)),
                 );
+                let zed_url = zed
+                    .as_ref()
+                    .zip(viewed.as_ref())
+                    .and_then(|(config, path)| config.link(path).ok());
                 let text = format!(
                     "{}{} · 全局 Agent {}",
                     target.project,
@@ -695,6 +725,7 @@ fn open_terminal(
                         Some(error) => format!("{text} · {error}"),
                         None => text,
                     },
+                    zed_url,
                     chat_notification: app.chat_status.1,
                     notification: app.notifications.current().cloned(),
                     unread: app.notifications.tasks(),
@@ -809,7 +840,6 @@ fn run_inner(
     let mut terminal = Terminal::new(CrosstermBackend::new(io::stdout()))?;
     let worker = Worker::start(registry.clone())?;
     let mut app = App::new(cwd);
-    app.registry_path = registry.clone();
     app.notifications.restore(&worker.inbox.load()?);
     let mut chat_draft = crate::agent::chat::Draft::default();
     if chat && open_chat(&mut terminal, &registry, &mut chat_draft, &worker)? {
@@ -835,7 +865,6 @@ fn run_inner(
     let mut selection_form = None;
     let mut clicks = twig_cli::mouse_selection::Clicks::default();
     let mut stale_count = 0;
-    let mut hyperlinks = hyperlink::Painter::default();
     loop {
         if let Some(form) = &mut app.form {
             dirty |= form.querying();
@@ -949,7 +978,7 @@ fn run_inner(
             dirty = true;
         }
         if dirty {
-            let completed = terminal.draw(|frame| {
+            terminal.draw(|frame| {
                 if selection
                     .as_ref()
                     .is_some_and(|selection| !selection.fits(frame.area()))
@@ -988,12 +1017,6 @@ fn run_inner(
                     picker.draw(frame, &unread_tasks, running.as_ref());
                 }
             })?;
-            let link = if selection.is_none() && task_picker.is_none() {
-                ui::zed_link(completed.area, &app)
-            } else {
-                None
-            };
-            hyperlinks.draw(&mut io::stdout(), completed.buffer, link.as_ref())?;
             dirty = false;
         }
         if !event::poll(Duration::from_millis(100))? {
