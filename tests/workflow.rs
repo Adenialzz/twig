@@ -368,6 +368,9 @@ fn startup_commands_return_to_shell_and_ctrl_d_closes_panes() {
                 screen.contains("12345\n     MARK\n"),
                 "{shell} Pane {index} 换行后列位置错误：{screen:?}"
             );
+        }
+        // 所有 Pane 验证完成后再依次 Ctrl-D 关闭，避免中途布局变化触发 SIGWINCH 重绘覆盖输出。
+        for pane in &panes {
             f.mux(&["send-keys", "-t", pane, "C-d"]);
             let deadline = std::time::Instant::now() + std::time::Duration::from_secs(3);
             while f
