@@ -43,7 +43,7 @@ flowchart TD
 | --- | --- |
 | `src/main.rs`、`src/core.rs` | CLI 路由、执行路径选择、本地操作及共享业务保护 |
 | `src/registry.rs`、`src/config.rs` | 项目登记、配置、资源身份与任务记录 |
-| `src/git.rs`、`src/tmux.rs`、`src/startup.rs` | Git/tmux 查询与操作、窗口启动配置 |
+| `src/git.rs`、`src/tmux.rs`、`src/startup.rs`、`src/task_state.rs` | Git/tmux 查询与操作、窗口启动配置、任务状态 `.twig/state.md` 与 `twig-task` Skill 管理 |
 | `src/console/` | 导航、表单、核心采集、后台订阅、选区与通知展示 |
 | `src/workbench.rs`、`src/workbench/` | tmux Control Mode 工作台和 Pane 选区 |
 | `src/daemon/` | 配置隔离的后台、操作调度、快照与详情查询 |
@@ -85,7 +85,9 @@ Console 连接已有窗口不新增操作记录，不在复用流程里隐式重
 
 普通 `stop` 经确认停止任务窗口内进程，保留 Worktree 和分支；受管任务还中断轮次并取消待发消息。`rm PROJECT` 只取消登记，`rm PROJECT TASK` 才删除任务资源。
 
-CLI 删除默认保护未提交、未跟踪、ignored 文件、活动进程和未合并/未推送分支；`--keep-branch` 只跳过分支检查，`--delete-ignored` 只放行已核对的忽略文件。Console 删除默认取消，默认勾选删除分支和 ignored 文件；确认删除分支后使用 `git branch -D`，但仍保护工作文件、资源归属与活动进程。两种入口的差异必须在 [安全清理](docs/cleanup.md) 中明确展示。
+所有新任务（含普通任务、`--no-open` 和 `--agent`）在创建 Worktree 后、启动程序或创建受管会话前，统一初始化 `.twig/state.md`（YAML frontmatter `status` + 自由 Markdown 正文）及内置 `twig-task` Skill（`.twig/skills/twig-task/SKILL.md`，并相对软链接至 `.agents/skills/twig-task` 和 `.claude/skills/twig-task`），在共享 Git `info/exclude` 精确忽略这四项，冲突或软链接逃逸时报错并保留现场。CLI 提供只读 `twig state PROJECT TASK`，Console 在任务列表和详情只读展示阶段与正文，均不改写文件。
+
+CLI 删除默认保护未提交、未跟踪、其他 ignored 文件、活动进程和未合并/未推送分支；任务自有的普通文件 `.twig/state.md`（确认前提示）与原样未改动的 `twig-task` Skill 及软链接随任务一并移除，修改或替换后的 Skill/链接及其他 ignored 文件仍须 `--delete-ignored`；`--keep-branch` 只跳过分支检查，`--delete-ignored` 只放行已核对的忽略文件。Console 删除默认取消，默认勾选删除分支和 ignored 文件；确认删除分支后使用 `git branch -D`，但仍保护工作文件、资源归属与活动进程。两种入口的差异必须在 [安全清理](docs/cleanup.md) 中明确展示。
 
 确认前与执行前实时检查目标 Pane 的直接子进程：Linux 查询目标 PID 全部线程的 children，macOS 使用 libproc。查询失败或 PID 消失均拒绝删除，不扫描全机进程、不缓存空闲结论。删除按窗口、Worktree、分支、记录推进；部分失败保留资源和诊断，不为了回滚而删除用户工作。
 
@@ -121,7 +123,7 @@ Zed 入口仅在任务工作台底栏生成 OSC 8 链接，由本机终端处理
 
 主控通过 Twig CLI 派活，规范集中在 [主控 skill](skills/twig-controller/SKILL.md)，由安装步骤复制到主控工作区，不在运行时写 skill。主控显式使用无需审批、完整访问权限，页面常驻红色 YOLO 提示；子任务沿用自己的 Codex 权限配置。
 
-只有 `new --agent` 建立受管任务绑定和 `.twig/state.md`，不迁移普通任务。来源声明仅用于展示，不构成身份认证。消息先持久化后发送，结果未知用 clientUserMessageId 核对，不自动重发；旧绑定回调不能作用于同名重建任务。送达、一轮完成和任务验收是不同状态。
+只有 `new --agent` 建立受管任务绑定，不迁移普通任务；`.twig/state.md` 与 `twig-task` Skill 由所有新任务统一创建。来源声明仅用于展示，不构成身份认证。消息先持久化后发送，结果未知用 clientUserMessageId 核对，不自动重发；旧绑定回调不能作用于同名重建任务。送达、一轮完成和任务验收是不同状态。
 
 主控历史由可见租约控制的 worker 读取，无查看者时暂停；后台持续调度独立于 UI。完成补查读取不含 items 的轮次分页及持久化水位，网络查询不持 runtime 锁，提交前复查绑定和旧水位，未变化不写盘。完整历史解析集中于 `src/agent/history.rs`；Markdown 移植来源和许可见 [third_party/codex](third_party/codex/README.md)。
 

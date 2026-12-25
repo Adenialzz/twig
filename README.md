@@ -10,7 +10,7 @@ Console 表单查询在独立线程完成，等待时可按 Esc 取消；项目�
 
 ## 核心能力
 
-- **任务隔离**：为每项工作创建独立分支与 Worktree，统一登记、进入、停止和清理。
+- **任务隔离与状态白板**：为每项工作创建独立分支、Worktree、`.twig/state.md` 状态文件与 `twig-task` Skill（由共享 Git `info/exclude` 精确忽略），在 Console 列表与详情只读展示阶段和正文，并支持 `twig state PROJECT TASK` 查看。
 - **终端工作台**：在 Twig 内使用 Shell、编辑器或任务启动程序，支持分屏、滚动、按住左键配合滚轮跨屏拖选复制，以及双击选词、三击选行复制；复制合并终端自动折行，保留真正换行；离开界面后任务进程继续运行。
 - **Zed 远程编辑**：配置 `[zed].ssh_host` 后，在任务工作台底栏点击「用 Zed 打开 ↗」链接，在本机 Zed 打开服务器上的 Worktree；见 [配置说明](docs/configuration.md#在本机-zed-打开远程任务)。
 
@@ -62,6 +62,7 @@ twig new myapp feat/login
 ```sh
 twig                         # 打开 Console
 twig ls myapp                # 列出项目任务
+twig state myapp feat/login  # 只读查看任务 .twig/state.md
 twig open myapp feat/login   # 再次进入已有任务
 ```
 

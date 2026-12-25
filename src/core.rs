@@ -133,7 +133,7 @@ fn execute_with_progress(registry: &Path, mut action: Action, cli: bool) -> Resu
     if managed(registry, &action)? {
         return operations::execute_remote(registry, action, cli);
     }
-    if matches!(action, Action::Ls { .. }) {
+    if matches!(action, Action::Ls { .. } | Action::State { .. }) {
         let (output, result) = daemon::output::capture(|| {
             crate::execute_business(registry.to_owned(), action, &Value::Null)
         });

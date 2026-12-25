@@ -54,13 +54,13 @@ twig agent send --project myapp --task fix/login --message '修复登录失败�
 twig agent read --project myapp --task fix/login
 ```
 
-`new --agent` 创建 Worktree、`.twig/state.md` 和绑定的 Codex session，再创建专用 tmux 窗口，以 `codex resume --remote ... THREAD_ID` 连接原 session。它替代本任务的 `[tmux]` 启动配置，不额外执行配置中的启动命令，避免重复启动 Agent。普通 `new` 不创建受管 session 或状态文件。
+`new --agent` 在创建 Worktree、`.twig/state.md` 和 `twig-task` Skill 后建立绑定的 Codex session，再创建专用 tmux 窗口，以 `codex resume --remote ... THREAD_ID` 连接原 session。它替代本任务的 `[tmux]` 启动配置，不额外执行配置中的启动命令，避免重复启动 Agent。普通 `new` 同样初始化 `.twig/state.md` 和 `twig-task` Skill，但不创建受管 session，也不依赖 Twig 后台。
 
-新任务状态文件记录目标、进展、阻塞、下一步和验证结果，由任务 Agent 维护，主控读取。该文件通过共享 Git 目录 `info/exclude` 中的精确规则 `/.twig/state.md` 忽略，不忽略项目 `.twig/config.toml`。若新分支已经包含同名文件，报告冲突并保留现场，不覆盖。不迁移或接管旧任务指受管生命周期边界，不禁止读取或在用户授权下直接与已有 Codex session 通信。
+新任务状态文件包含阶段 `status` 和自由 Markdown 正文（目标、已确认决策、进展、阻塞、下一步和验证结果），由用户、执行 Agent 与主控共同读取，可用 `twig state PROJECT TASK` 或 Console 只读查看；`twig-task` Skill 放在 `.twig/skills/twig-task/SKILL.md`，并通过相对软链接挂到 `.agents/skills/twig-task` 与 `.claude/skills/twig-task`。这些路径由共享 Git 目录 `info/exclude` 精确忽略，不忽略项目 `.twig/config.toml` 或其他 Skill。若新分支已存在同名文件、目录或冲突链接，报告具体路径并保留现场，不覆盖。不迁移或接管旧任务指受管生命周期边界，不禁止读取或在用户授权下直接与已有 Codex session 通信。
 
 失败可能已经创建 Worktree、session 或窗口。先检查 `twig ls` 和 `twig agent status`，不要重复执行 new 或删除记录来重试。
 
-`open` 重建缺失的受管窗口时连接原 session。`stop` 中断受管任务当前轮次、取消其尚未投递的消息并关闭窗口；重新 open 才允许继续投递。共享 daemon 不会被停止。删除仍保护活动会话、排队/待核对消息和文件；`.twig/state.md` 属于 ignored 文件，须按现有规则显式选择 `--delete-ignored` 才可删除。
+`open` 重建缺失的受管窗口时连接原 session。`stop` 中断受管任务当前轮次、取消其尚未投递的消息并关闭窗口；重新 open 才允许继续投递。共享 daemon 不会被停止。删除仍保护活动会话、排队/待核对消息和文件；任务自有的 `.twig/state.md` 与未改动的 `twig-task` Skill 随任务一并移除，若存在其他被忽略文件，CLI 删除仍须显式选择 `--delete-ignored`。Twig 不关闭共享 Codex daemon。
 
 ## 普通任务中的现有 Codex session
 

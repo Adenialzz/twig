@@ -27,6 +27,15 @@ pub fn line(text: String, error: bool) {
         }
     });
 }
+pub fn raw(text: String) {
+    CURRENT.with(|current| {
+        if let Some(output) = current.borrow_mut().as_mut() {
+            output.stdout.push_str(&text);
+        } else {
+            print!("{text}");
+        }
+    });
+}
 pub fn terminal(path: PathBuf, target: crate::console::TerminalTarget) {
     CURRENT.with(|current| {
         current
