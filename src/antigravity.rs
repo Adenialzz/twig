@@ -25,6 +25,8 @@ pub struct Session {
     pub updated_at: u64,
     #[serde(default)]
     pub completed_seq: u64,
+    #[serde(default)]
+    pub waiting_seq: u64,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pid: Option<u32>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -68,6 +70,7 @@ impl Session {
 
     pub fn priority(&self) -> u8 {
         match self.status {
+            AntigravityState::Waiting => 0,
             AntigravityState::Failed => 1,
             AntigravityState::Busy => 2,
             AntigravityState::Idle | AntigravityState::Stopped => 3,
@@ -87,6 +90,13 @@ struct StoreData {
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
+struct ToolCall {
+    #[serde(default)]
+    name: Option<String>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
 struct HookPayload {
     conversation_id: String,
     #[serde(default)]
@@ -101,6 +111,8 @@ struct HookPayload {
     continuation_active: bool,
     #[serde(default)]
     fully_idle: Option<bool>,
+    #[serde(default)]
+    tool_call: Option<ToolCall>,
 }
 
 pub fn state_path(registry: &Path) -> Result<PathBuf> {
@@ -316,7 +328,39 @@ pub fn handle_hook(registry: &Path, input: &str) -> Result<()> {
     apply_hook(&path, Some(&cursor), payload, now, pid, pid_starttime)
 }
 
-fn load_cursor(path: &Path) -> BTreeMap<String, (u64, u64)> {
+#[derive(Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(untagged)]
+enum Cursor {
+    Full {
+        started_at: u64,
+        completed_seq: u64,
+        waiting_seq: u64,
+    },
+    Legacy(u64, u64),
+}
+
+impl Cursor {
+    fn new(started_at: u64, completed_seq: u64, waiting_seq: u64) -> Self {
+        Self::Full {
+            started_at,
+            completed_seq,
+            waiting_seq,
+        }
+    }
+
+    fn parts(self) -> (u64, u64, u64) {
+        match self {
+            Self::Full {
+                started_at,
+                completed_seq,
+                waiting_seq,
+            } => (started_at, completed_seq, waiting_seq),
+            Self::Legacy(started_at, completed_seq) => (started_at, completed_seq, 0),
+        }
+    }
+}
+
+fn load_cursor(path: &Path) -> BTreeMap<String, Cursor> {
     fs::read_to_string(path)
         .ok()
         .and_then(|text| serde_json::from_str(&text).ok())
@@ -358,7 +402,9 @@ fn apply_hook(
             }
             !observed
                 .get(&session.conversation_id)
-                .is_some_and(|&(started_at, seq)| {
+                .copied()
+                .map(Cursor::parts)
+                .is_some_and(|(started_at, seq, _)| {
                     started_at == session.started_at && seq >= session.completed_seq
                 })
         });
@@ -377,6 +423,7 @@ fn apply_hook(
                 started_at: now,
                 updated_at: now,
                 completed_seq: 0,
+                waiting_seq: 0,
                 pid,
                 pid_starttime,
             });
@@ -395,6 +442,18 @@ fn apply_hook(
         match payload.hook_event_name.as_str() {
             "SessionStart" => {
                 entry.status = AntigravityState::Idle;
+            }
+            "PreToolUse"
+                if payload
+                    .tool_call
+                    .as_ref()
+                    .and_then(|tool| tool.name.as_deref())
+                    == Some("ask_question") =>
+            {
+                entry.status = AntigravityState::Waiting;
+                if !entry.is_subagent() {
+                    entry.waiting_seq += 1;
+                }
             }
             "PreInvocation" | "PreToolUse" | "PostToolUse" | "PostInvocation" => {
                 entry.status = AntigravityState::Busy;
@@ -447,7 +506,7 @@ fn query_path(
 #[derive(Default)]
 pub struct Observer {
     path: Option<PathBuf>,
-    previous: BTreeMap<String, (u64, u64)>,
+    previous: BTreeMap<String, Cursor>,
     dirty: bool,
 }
 
@@ -497,12 +556,12 @@ impl Observer {
         Ok(())
     }
 
-    /// 首次发现会话时建立基线，不把历史轮次通知为新完成。
+    /// 首次发现会话时建立基线，不把历史轮次或历史等待通知为新事件。
     /// 逐个处理新增序号并在每条成功持久化后推进水位，保存失败时保留已成功进度。
     pub fn observe(
         &mut self,
         sessions: &[Session],
-        mut emit: impl FnMut(&Session, &str) -> Result<()>,
+        mut emit: impl FnMut(&Session, bool, &str) -> Result<()>,
     ) -> Result<()> {
         let present: HashSet<_> = sessions
             .iter()
@@ -514,34 +573,65 @@ impl Observer {
         self.dirty |= self.previous.len() != before_len;
         let mut pending_err = None;
         for session in sessions.iter().filter(|session| !session.is_subagent()) {
-            let entry = (session.started_at, session.completed_seq);
-            match self.previous.get(&session.conversation_id).copied() {
-                Some((started_at, before_seq))
-                    if started_at == session.started_at && session.completed_seq > before_seq =>
-                {
-                    for seq in (before_seq + 1)..=session.completed_seq {
-                        let event_id = format!(
-                            "agy:{}:{}:{seq}",
-                            session.conversation_id, session.started_at
-                        );
-                        if let Err(error) = emit(session, &event_id) {
-                            pending_err = Some(error);
-                            break;
-                        }
-                        self.previous
-                            .insert(session.conversation_id.clone(), (session.started_at, seq));
-                        self.dirty = true;
+            let Some((started_at, before_completed, before_waiting)) = self
+                .previous
+                .get(&session.conversation_id)
+                .copied()
+                .map(Cursor::parts)
+                .filter(|&(started_at, completed, waiting)| {
+                    started_at == session.started_at
+                        && session.completed_seq >= completed
+                        && session.waiting_seq >= waiting
+                })
+            else {
+                self.previous.insert(
+                    session.conversation_id.clone(),
+                    Cursor::new(
+                        session.started_at,
+                        session.completed_seq,
+                        session.waiting_seq,
+                    ),
+                );
+                self.dirty = true;
+                continue;
+            };
+            let mut completed_seq = before_completed;
+            let mut waiting_seq = before_waiting;
+            if session.completed_seq > completed_seq {
+                for seq in (completed_seq + 1)..=session.completed_seq {
+                    let event_id = format!("agy:{}:{started_at}:{seq}", session.conversation_id);
+                    if let Err(error) = emit(session, false, &event_id) {
+                        pending_err = Some(error);
+                        break;
                     }
-                    if pending_err.is_some() {
+                    completed_seq = seq;
+                    self.previous.insert(
+                        session.conversation_id.clone(),
+                        Cursor::new(started_at, completed_seq, waiting_seq),
+                    );
+                    self.dirty = true;
+                }
+                if pending_err.is_some() {
+                    break;
+                }
+            }
+            if session.waiting_seq > waiting_seq {
+                if session.status == AntigravityState::Waiting {
+                    let event_id = format!(
+                        "agy-wait:{}:{started_at}:{}",
+                        session.conversation_id, session.waiting_seq
+                    );
+                    if let Err(error) = emit(session, true, &event_id) {
+                        pending_err = Some(error);
                         break;
                     }
                 }
-                Some((started_at, before_seq))
-                    if started_at == session.started_at && before_seq == session.completed_seq => {}
-                _ => {
-                    self.previous.insert(session.conversation_id.clone(), entry);
-                    self.dirty = true;
-                }
+                waiting_seq = session.waiting_seq;
+                self.previous.insert(
+                    session.conversation_id.clone(),
+                    Cursor::new(started_at, completed_seq, waiting_seq),
+                );
+                self.dirty = true;
             }
         }
         if self.dirty {
@@ -666,12 +756,13 @@ mod tests {
             started_at: 1,
             updated_at: 1,
             completed_seq: 3,
+            waiting_seq: 0,
             pid: None,
             pid_starttime: None,
         };
         let mut emitted = Vec::new();
         observer
-            .observe(&[s.clone()], |_, id| {
+            .observe(&[s.clone()], |_, _, id| {
                 emitted.push(id.to_owned());
                 Ok(())
             })
@@ -682,7 +773,7 @@ mod tests {
         s.completed_seq = 5;
         let mut restarted = Observer::with_path(cursor.clone()).unwrap();
         restarted
-            .observe(&[s.clone()], |_, id| {
+            .observe(&[s.clone()], |_, _, id| {
                 emitted.push(id.to_owned());
                 Ok(())
             })
@@ -691,7 +782,7 @@ mod tests {
 
         // 连续增长 5 -> 7 时，若第 7 条失败，应保留第 6 条进度，下次仅重试第 7 条
         s.completed_seq = 7;
-        let err = restarted.observe(&[s.clone()], |_, id| {
+        let err = restarted.observe(&[s.clone()], |_, _, id| {
             if id.ends_with(":7") {
                 anyhow::bail!("disk full");
             }
@@ -703,7 +794,7 @@ mod tests {
 
         let mut after_restart = Observer::with_path(cursor).unwrap();
         after_restart
-            .observe(&[s.clone()], |_, id| {
+            .observe(&[s.clone()], |_, _, id| {
                 emitted.push(id.to_owned());
                 Ok(())
             })
@@ -723,13 +814,13 @@ mod tests {
         failing.path = Some(file_parent.join("cursor.json"));
         assert!(
             failing
-                .observe(std::slice::from_ref(&s), |_, _| Ok(()))
+                .observe(std::slice::from_ref(&s), |_, _, _| Ok(()))
                 .is_err()
         );
         assert!(failing.dirty);
         let recovered = dir.path().join("recovered.json");
         failing.path = Some(recovered.clone());
-        failing.observe(&[s], |_, _| Ok(())).unwrap();
+        failing.observe(&[s], |_, _, _| Ok(())).unwrap();
         assert!(!failing.dirty);
         assert!(recovered.is_file());
     }
@@ -799,14 +890,14 @@ mod tests {
         sub_with_seq.completed_seq = 1;
         let mut emitted = Vec::new();
         observer
-            .observe(&[sub_with_seq.clone()], |_, id| {
+            .observe(&[sub_with_seq.clone()], |_, _, id| {
                 emitted.push(id.to_owned());
                 Ok(())
             })
             .unwrap();
         sub_with_seq.completed_seq = 2;
         observer
-            .observe(&[sub_with_seq], |_, id| {
+            .observe(&[sub_with_seq], |_, _, id| {
                 emitted.push(id.to_owned());
                 Ok(())
             })
@@ -848,7 +939,7 @@ mod tests {
         .unwrap();
         let sessions = query_path(&path, |_, _| true).unwrap();
         observer
-            .observe(&sessions, |_, id| {
+            .observe(&sessions, |_, _, id| {
                 emitted.push(id.to_owned());
                 Ok(())
             })
@@ -869,7 +960,7 @@ mod tests {
         assert_eq!(sessions[0].status, AntigravityState::Busy);
         assert_eq!(sessions[0].completed_seq, 0);
         observer
-            .observe(&sessions, |_, id| {
+            .observe(&sessions, |_, _, id| {
                 emitted.push(id.to_owned());
                 Ok(())
             })
@@ -899,7 +990,7 @@ mod tests {
         assert_eq!(sessions[0].status, AntigravityState::Idle);
         assert_eq!(sessions[0].completed_seq, 1);
         observer
-            .observe(&sessions, |_, id| {
+            .observe(&sessions, |_, _, id| {
                 emitted.push(id.to_owned());
                 Ok(())
             })
@@ -941,6 +1032,119 @@ mod tests {
         .unwrap();
         let sessions = query_path(&path, |_, _| true).unwrap();
         assert_eq!(sessions[0].status, AntigravityState::Idle);
+    }
+
+    #[test]
+    fn ask_question_marks_waiting_notifies_once_and_recovers_on_post_tool() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("antigravity.json");
+        let cursor = dir.path().join("antigravity-cursor.json");
+        // 验证旧格式水位文件 `[started_at, completed_seq]` 可平滑加载
+        fs::write(&cursor, r#"{"q1":[10,0]}"#).unwrap();
+        let mut observer = Observer::with_path(cursor.clone()).unwrap();
+        let mut emitted = Vec::new();
+
+        let tool_hook = |event: &str, tool: Option<&str>| -> HookPayload {
+            let mut value = serde_json::json!({
+                "conversationId": "q1",
+                "cwd": "/tmp/work",
+                "hookEventName": event,
+                "modelName": "gemini-pro"
+            });
+            if let Some(name) = tool {
+                value["toolCall"] = serde_json::json!({ "id": "call_1", "name": name });
+            }
+            serde_json::from_value(value).unwrap()
+        };
+
+        // 非 ask_question 的 PreToolUse 保持运行中
+        apply_hook(
+            &path,
+            Some(&cursor),
+            tool_hook("PreToolUse", Some("run_command")),
+            10,
+            None,
+            None,
+        )
+        .unwrap();
+        let sessions = query_path(&path, |_, _| true).unwrap();
+        assert_eq!(sessions[0].status, AntigravityState::Busy);
+        assert_eq!(sessions[0].waiting_seq, 0);
+
+        // ask_question 的 PreToolUse 切为 Waiting，优先级最高，并产生 1 条等待提醒
+        apply_hook(
+            &path,
+            Some(&cursor),
+            tool_hook("PreToolUse", Some("ask_question")),
+            11,
+            None,
+            None,
+        )
+        .unwrap();
+        let sessions = query_path(&path, |_, _| true).unwrap();
+        assert_eq!(sessions[0].status, AntigravityState::Waiting);
+        assert_eq!(sessions[0].priority(), 0);
+        assert_eq!(sessions[0].waiting_seq, 1);
+
+        observer
+            .observe(&sessions, |_, waiting, id| {
+                emitted.push((waiting, id.to_owned()));
+                Ok(())
+            })
+            .unwrap();
+        assert_eq!(emitted, vec![(true, "agy-wait:q1:10:1".to_owned())]);
+
+        // 持续等待期间不重复提醒
+        observer
+            .observe(&sessions, |_, waiting, id| {
+                emitted.push((waiting, id.to_owned()));
+                Ok(())
+            })
+            .unwrap();
+        assert_eq!(emitted.len(), 1);
+
+        // 用户回答触发 PostToolUse，恢复运行中
+        apply_hook(
+            &path,
+            Some(&cursor),
+            tool_hook("PostToolUse", Some("ask_question")),
+            12,
+            None,
+            None,
+        )
+        .unwrap();
+        let sessions = query_path(&path, |_, _| true).unwrap();
+        assert_eq!(sessions[0].status, AntigravityState::Busy);
+
+        // 若用户在两次轮询之间已快速回答，跳过过期的等待提醒，只推进水位
+        apply_hook(
+            &path,
+            Some(&cursor),
+            tool_hook("PreToolUse", Some("ask_question")),
+            13,
+            None,
+            None,
+        )
+        .unwrap();
+        apply_hook(
+            &path,
+            Some(&cursor),
+            tool_hook("PostToolUse", Some("ask_question")),
+            14,
+            None,
+            None,
+        )
+        .unwrap();
+        let sessions = query_path(&path, |_, _| true).unwrap();
+        assert_eq!(sessions[0].status, AntigravityState::Busy);
+        assert_eq!(sessions[0].waiting_seq, 2);
+        observer
+            .observe(&sessions, |_, waiting, id| {
+                emitted.push((waiting, id.to_owned()));
+                Ok(())
+            })
+            .unwrap();
+        assert_eq!(emitted.len(), 1);
     }
 
     #[test]

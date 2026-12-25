@@ -315,6 +315,7 @@ mod tests {
                         task: Some(Completion {
                             claude: Some(state),
                             antigravity: false,
+                            antigravity_waiting: false,
                             message: false,
                             project: "demo".into(),
                             task: "work".into(),

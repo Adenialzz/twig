@@ -46,6 +46,8 @@ pub struct Completion {
     pub claude: Option<twig_cli::notification::ClaudeState>,
     #[serde(default)]
     pub antigravity: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub antigravity_waiting: bool,
     pub message: bool,
     pub project: String,
     pub path: PathBuf,
@@ -104,6 +106,7 @@ impl Notifications {
         let notice = CompletionNotice {
             claude: event.claude,
             antigravity: event.antigravity,
+            antigravity_waiting: event.antigravity_waiting,
             message: event.message,
             project: event.project.clone(),
             task: event.task,
@@ -224,6 +227,7 @@ mod tests {
                 task: Some(Completion {
                     claude,
                     antigravity: false,
+                    antigravity_waiting: false,
                     message: index == 2,
                     project: "demo".into(),
                     task: "work".into(),
@@ -257,6 +261,7 @@ mod tests {
             Completion {
                 claude: None,
                 antigravity: true,
+                antigravity_waiting: false,
                 message: false,
                 project: "demo".into(),
                 path: "/work".into(),
@@ -278,6 +283,7 @@ mod tests {
                 Completion {
                     claude: None,
                     antigravity: false,
+                    antigravity_waiting: false,
                     message: false,
                     project: project.into(),
                     path: format!("/{project}/{task}").into(),
@@ -315,6 +321,7 @@ mod tests {
                 Completion {
                     claude: None,
                     antigravity: false,
+                    antigravity_waiting: false,
                     message: false,
                     project: project.into(),
                     path: format!("/{project}/{task}").into(),
@@ -346,6 +353,7 @@ mod tests {
                         message,
                         claude: None,
                         antigravity: false,
+                        antigravity_waiting: false,
                         project: "demo".into(),
                         task: "work".into(),
                         path: "/work".into(),
@@ -373,6 +381,7 @@ mod tests {
                 Completion {
                     claude: None,
                     antigravity: false,
+                    antigravity_waiting: false,
                     message: false,
                     project: "demo".into(),
                     path: format!("/{task}").into(),
@@ -412,6 +421,7 @@ mod visibility_tests {
                 Completion {
                     claude: None,
                     antigravity: false,
+                    antigravity_waiting: false,
                     message: false,
                     project: "demo".into(),
                     path: "/task".into(),
@@ -623,6 +633,7 @@ mod delivery_tests {
                     Completion {
                         claude: None,
                         antigravity: false,
+                        antigravity_waiting: false,
                         message: true,
                         project: project.clone(),
                         task: task.clone(),
@@ -644,6 +655,7 @@ mod delivery_tests {
             Completion {
                 claude: None,
                 antigravity: false,
+                antigravity_waiting: false,
                 message: true,
                 project: "demo".into(),
                 task: "work".into(),

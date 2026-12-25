@@ -354,6 +354,7 @@ mod tests {
             task: task.then(|| Completion {
                 claude: None,
                 antigravity: false,
+                antigravity_waiting: false,
                 message: true,
                 project: "demo".into(),
                 path: "/work".into(),

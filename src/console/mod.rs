@@ -572,6 +572,7 @@ fn mark_unread(
         message: false,
         claude: None,
         antigravity: false,
+        antigravity_waiting: false,
     })
 }
 
