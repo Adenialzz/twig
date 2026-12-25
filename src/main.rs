@@ -12,6 +12,7 @@ mod guide;
 mod registry;
 mod startup;
 mod tabs;
+mod task_state;
 mod tmux;
 mod zed;
 
@@ -135,6 +136,18 @@ enum Action {
         #[arg(add = ArgValueCompleter::new(completion::projects))]
         project: Option<String>,
     },
+    /// 查看任务的状态文件（.twig/state.md，只读）
+    #[command(
+        after_help = "只读输出任务 Worktree 中的 .twig/state.md，不修改任何文件。\n如需更新阶段或正文，直接用编辑器修改 .twig/state.md。\n示例：twig state myapp auth\n详细说明：twig guide commands"
+    )]
+    State {
+        /// 已登记的项目别名，不根据当前目录推断
+        #[arg(add = ArgValueCompleter::new(completion::projects))]
+        project: String,
+        /// 任务名
+        #[arg(add = ArgValueCompleter::new(completion::tasks))]
+        name: String,
+    },
     /// 进入任务窗口；窗口丢失时重建 Shell
     #[command(
         after_help = "窗口缺失时会执行当前启动配置；Worktree 缺失或归属错误时报错。分支切换、重命名或 detached HEAD 不阻止进入，删除仍校验登记分支。\n打开内置终端工作台，Ctrl-W d 返回 Console 并选中任务。普通任务不恢复原进程或对话；--agent 任务连接原 Codex session。需要交互终端；脚本准备环境用 new --no-open。\n示例：twig open myapp auth\n详细说明：twig guide windows"
@@ -164,7 +177,7 @@ enum Action {
     },
     /// 取消项目登记；指定任务时安全删除该任务
     #[command(
-        after_help = "rm PROJECT 立即取消登记，保留所有资源；rm PROJECT NAME 确认后安全删除任务。\n默认保护未提交、未跟踪、ignored 文件和活动进程，检查合并及本地 upstream；不提供强制删除。\n--target/--keep-branch/--delete-ignored 必须指定任务名。部分失败保留剩余资源。\n示例：twig rm myapp auth --keep-branch\n完整清理条件：twig guide cleanup"
+        after_help = "rm PROJECT 立即取消登记，保留所有资源；rm PROJECT NAME 确认后安全删除任务。\n默认保护未提交、未跟踪、ignored 文件和活动进程，检查合并及本地 upstream；不提供强制删除。\n任务自有的 .twig/state.md 和未改动的 twig-task Skill 及软链接会随任务一并移除，其余 ignored 文件仍需显式 --delete-ignored。\n--target/--keep-branch/--delete-ignored 必须指定任务名。部分失败保留剩余资源。\n示例：twig rm myapp auth --keep-branch\n完整清理条件：twig guide cleanup"
     )]
     Rm {
         /// 已登记的项目别名，不根据当前目录推断
@@ -284,6 +297,7 @@ fn execute_business(
     }
     let project_name = match &action {
         Action::New { project, .. }
+        | Action::State { project, .. }
         | Action::Open { project, .. }
         | Action::Stop { project, .. }
         | Action::Rm { project, .. } => project,
@@ -302,6 +316,9 @@ fn execute_business(
     let project = Project::discover_at(&path, &registry_path)?;
     if matches!(action, Action::Ls { .. }) {
         return list(&project, &project.config()?, &project.state()?);
+    }
+    if let Action::State { name, .. } = action {
+        return show_state(&project.config()?, &project.state()?, &name);
     }
     daemon::operations::progress("获取项目锁并复查归属")?;
     let lock = project.lock()?;
@@ -447,7 +464,8 @@ fn execute_business(
         | Action::Chat
         | Action::AgyHook
         | Action::Agent(_)
-        | Action::Add { .. } => unreachable!(),
+        | Action::Add { .. }
+        | Action::State { .. } => unreachable!(),
     }
 }
 
@@ -843,9 +861,10 @@ fn new(
         )?;
     }
     let task_path = feature.path.clone();
+    daemon::operations::progress("初始化任务状态与 Skill")?;
+    task_state::initialize(project, &task_path, name)?;
     if managed {
         daemon::operations::progress("创建受管 Agent 会话")?;
-        agent::initialize_task_file(project, &task_path)?;
         let thread = agent::Store::new(&project.registry)?.create_task(alias, name, &task_path)?;
         state.get_mut(name).unwrap().agent_thread = Some(thread);
         project.save("state.json", state)?;
@@ -913,6 +932,20 @@ fn list(project: &Project, config: &Config, state: &State) -> Result<()> {
     Ok(())
 }
 
+fn show_state(config: &Config, state: &State, name: &str) -> Result<()> {
+    config::task_name(name)?;
+    ensure!(name != "main", "主工作目录不维护任务状态文件");
+    let feature = feature(state, name)?;
+    ensure!(
+        check_worktree(config, feature)?,
+        "任务 {name} 的 Worktree 不存在：{}",
+        feature.path.display()
+    );
+    let content = task_state::read_raw(&feature.path)?;
+    daemon::output::raw(content);
+    Ok(())
+}
+
 fn confirm(message: &str, yes: bool) -> Result<()> {
     if yes {
         return Ok(());
@@ -955,23 +988,10 @@ fn remove(
     let validate = |report: bool| -> Result<(bool, bool)> {
         let present = check_worktree(config, &feature)?;
         if present {
-            let dirty = git(
-                &feature.path,
-                &[
-                    "status",
-                    "--porcelain",
-                    "--untracked-files=all",
-                    if options.delete_ignored {
-                        "--ignored=no"
-                    } else {
-                        "--ignored=matching"
-                    },
-                ],
-            )?;
-            ensure!(
-                dirty.is_empty(),
-                "Worktree 有未提交、未跟踪或被忽略的文件；请先保存或手动清理：\n{dirty}"
-            );
+            let clean = task_state::check_worktree_clean(&feature.path, options.delete_ignored)?;
+            if report && !options.delete_ignored && clean.has_task_state {
+                crate::diagnostic!("将同时删除任务状态文件：.twig/state.md");
+            }
         }
         if present && options.delete_ignored {
             let ignored = git::ignored(&feature.path)?;

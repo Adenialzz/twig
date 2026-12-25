@@ -316,7 +316,7 @@ impl Store {
         let _lock = self.lock()?;
         let mut state = self.load()?;
         let mut client = self.client(&state)?;
-        let instructions = "你是 Twig 受管任务 Agent。请遵循项目约定，并维护 .twig/state.md 中的目标、进展、阻塞、下一步和验证结果；阶段完成或需要用户决定时先更新文件再结束本轮。主控通过会话消息派活和追问。完成一轮并不等于任务已验收。";
+        let instructions = "你是 Twig 受管任务 Agent。请遵循项目约定，并读取且遵循本任务中的 `twig-task` Skill 来维护 `.twig/state.md` 的阶段、目标、已确认决策、进展、阻塞、下一步和验证结果；阶段完成或需要用户决定时先更新文件再结束本轮。主控通过会话消息派活和追问。完成一轮并不等于任务已验收，不要自行将阶段标为 done。";
         let result = client.call("thread/start", json!({"cwd":cwd,"developerInstructions":instructions,"config":{"notify":self.callback()?}}))?;
         let thread = result["thread"]["id"]
             .as_str()
@@ -806,37 +806,6 @@ fn write_new(path: &Path, text: &str) -> Result<()> {
         Err(error) => Err(error.into()),
     }
 }
-pub fn initialize_task_file(project: &crate::config::Project, cwd: &Path) -> Result<()> {
-    let dir = cwd.join(".twig");
-    if dir.symlink_metadata().is_ok() {
-        ensure!(
-            !dir.symlink_metadata()?.file_type().is_symlink() && dir.is_dir(),
-            ".twig 必须是普通目录"
-        );
-    }
-    fs::create_dir_all(&dir)?;
-    let mut file = OpenOptions::new()
-        .create_new(true)
-        .write(true)
-        .open(dir.join("state.md"))
-        .context("任务 state.md 已存在或不可创建；保留现场，不覆盖")?;
-    file.write_all("# 任务状态\n\n## 目标与验收标准\n待补充\n\n## 当前进展\n尚未开始\n\n## 阻塞与待决策\n无\n\n## 下一步\n等待派发\n\n## 验证结果\n尚未验证\n".as_bytes())?;
-    let exclude = project.common.join("info/exclude");
-    fs::create_dir_all(exclude.parent().unwrap())?;
-    let previous = match fs::read_to_string(&exclude) {
-        Ok(s) => s,
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => String::new(),
-        Err(e) => return Err(e.into()),
-    };
-    if !previous.lines().any(|line| line == "/.twig/state.md") {
-        OpenOptions::new()
-            .create(true)
-            .append(true)
-            .open(exclude)?
-            .write_all(b"\n/.twig/state.md\n")?;
-    }
-    Ok(())
-}
 pub fn task_layout(
     project: &crate::config::Project,
     thread: &str,
@@ -1122,25 +1091,5 @@ mod tests {
         assert!(first.cancel("unknown").is_err());
         assert!(second.load().unwrap().messages.is_empty());
         assert!(!second.dir.exists());
-    }
-    #[test]
-    fn task_state_never_overwrites_existing_file_or_symlink() {
-        let root = tempfile::tempdir().unwrap();
-        let project = crate::config::Project {
-            common: root.path().join("git"),
-            dir: root.path().join("project"),
-            registry: root.path().join("config.toml"),
-        };
-        let worktree = root.path().join("worktree");
-        fs::create_dir_all(&worktree).unwrap();
-        initialize_task_file(&project, &worktree).unwrap();
-        let file = worktree.join(".twig/state.md");
-        fs::write(&file, "user state").unwrap();
-        assert!(initialize_task_file(&project, &worktree).is_err());
-        assert_eq!(fs::read_to_string(file).unwrap(), "user state");
-        let other = root.path().join("other");
-        fs::create_dir(&other).unwrap();
-        std::os::unix::fs::symlink(worktree.join(".twig"), other.join(".twig")).unwrap();
-        assert!(initialize_task_file(&project, &other).is_err());
     }
 }

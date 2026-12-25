@@ -1531,6 +1531,7 @@ mod search_tests {
                     git: String::new(),
                     window: String::new(),
                     error: None,
+                    task_state: None,
                     checked: None,
                 })
                 .collect(),

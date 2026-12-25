@@ -26,7 +26,7 @@ twig ls myapp
 twig new myapp feat/login
 ```
 
-新任务分支就是 `feat/login`，不另加前缀。默认 Worktree 位于主仓库旁的 `myapp.worktrees/feat/login/`。成功后进入任务窗口，在其中正常编辑、测试、提交代码或手工启动 Agent。
+新任务分支就是 `feat/login`，不另加前缀。默认 Worktree 位于主仓库旁的 `myapp.worktrees/feat/login/`，并自动初始化任务状态白板 `.twig/state.md` 和内置 `twig-task` Skill（不污染 `git status`）。成功后进入任务窗口，在其中正常编辑、测试、提交代码或手工启动 Agent，也可以用 `twig state myapp feat/login` 或在 Console 详情中只读查看任务状态。
 
 只准备环境、不进入窗口：
 
@@ -60,7 +60,7 @@ twig stop myapp feat/login
 twig rm myapp feat/login
 ```
 
-stop 关闭窗口和进程但保留代码；rm 默认要求目录干净、没有 ignored 文件、没有活动进程，且分支通过合并与 upstream 检查。希望保留分支可用 `--keep-branch`。详见 [安全清理](cleanup.md)（`twig guide cleanup`）。
+stop 关闭窗口和进程但保留代码；rm 默认要求目录干净、没有额外 ignored 文件（任务自有的 `.twig/state.md` 和未改动的 `twig-task` Skill 会随任务一并移除）、没有活动进程，且分支通过合并与 upstream 检查。希望保留分支可用 `--keep-branch`。详见 [安全清理](cleanup.md)（`twig guide cleanup`）。
 
 ## 下一步
 

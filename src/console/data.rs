@@ -30,6 +30,8 @@ pub struct Task {
     pub git: String,
     pub window: String,
     pub error: Option<String>,
+    #[serde(default)]
+    pub task_state: Option<crate::task_state::Summary>,
     #[serde(with = "crate::daemon::time")]
     pub checked: Option<Instant>,
 }
@@ -446,6 +448,7 @@ fn refresh_registry(snapshot: &mut Snapshot, registry: &Path) {
                             task.git = old.git.clone();
                             task.window = old.window.clone();
                             task.error = old.error.clone();
+                            task.task_state = old.task_state.clone();
                             task.checked = old.checked;
                             if task.name == "main" {
                                 task.branch = old.branch.clone();
@@ -635,6 +638,7 @@ pub fn repositories(registry_path: &Path) -> Result<Vec<Repo>> {
                     git: "待查询".into(),
                     window: "待查询".into(),
                     error: None,
+                    task_state: None,
                     checked: None,
                 });
                 for (name, f) in project.state()? {
@@ -645,6 +649,7 @@ pub fn repositories(registry_path: &Path) -> Result<Vec<Repo>> {
                         git: "待查询".into(),
                         window: "待查询".into(),
                         error: None,
+                        task_state: None,
                         checked: None,
                     });
                 }
@@ -724,11 +729,21 @@ impl GitScan {
                 task.branch = branch;
                 task.git = status;
                 task.error = None;
+                task.task_state = if task.name == "main" {
+                    None
+                } else {
+                    crate::task_state::read_for_display(&task.path)
+                };
                 task.checked = Some(Instant::now());
             }
             Err(error) => {
                 task.error = Some(format!("{error:#}"));
                 task.git = "异常 / 旧值过期".into();
+                task.task_state = if task.name != "main" && task.path.is_dir() {
+                    crate::task_state::read_for_display(&task.path)
+                } else {
+                    None
+                };
             }
         }
     }
@@ -1642,6 +1657,7 @@ mod tests {
                 git: String::new(),
                 window: String::new(),
                 error: None,
+                task_state: None,
                 checked: None,
             }],
             error: None,

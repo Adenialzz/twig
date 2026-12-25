@@ -2,6 +2,7 @@ mod support;
 
 use std::{
     fs,
+    io::Write,
     os::unix::fs::PermissionsExt,
     path::{Path, PathBuf},
     process::{Command, Output},
@@ -880,7 +881,12 @@ fn open_allows_changed_branch_without_relaxing_delete_protection() {
 fn ignored_files_and_missing_directory_are_protected() {
     let f = Fixture::new();
     f.ok(&["new", "local", "--no-fetch", "--no-open", "ignored"]);
-    fs::write(f.repo.join(".git/info/exclude"), "cache/\n").unwrap();
+    fs::OpenOptions::new()
+        .append(true)
+        .open(f.repo.join(".git/info/exclude"))
+        .unwrap()
+        .write_all(b"cache/\n")
+        .unwrap();
     fs::create_dir(f.root.join("ignored/cache")).unwrap();
     fs::write(f.root.join("ignored/cache/file"), "data").unwrap();
     f.fail(&["rm", "local", "ignored", "-y"], "被忽略");
@@ -989,7 +995,12 @@ fn rechecks_files_after_confirmation_prompt() {
     let f = Fixture::new();
     f.ok(&["new", "local", "--no-fetch", "--no-open", "race"]);
     f.ok(&["stop", "local", "race", "-y"]);
-    fs::write(f.repo.join(".git/info/exclude"), "late-file\n").unwrap();
+    fs::OpenOptions::new()
+        .append(true)
+        .open(f.repo.join(".git/info/exclude"))
+        .unwrap()
+        .write_all(b"late-file\n")
+        .unwrap();
     let mut child = f
         .command(&f.repo)
         .args(["rm", "local", "race"])
@@ -1179,7 +1190,12 @@ fn delete_ignored_is_explicit_and_still_protects_other_files() {
     let f = Fixture::new();
     f.ok(&["new", "local", "--no-fetch", "--no-open", "cache-task"]);
     let path = f.root.join("cache-task");
-    fs::write(f.repo.join(".git/info/exclude"), "cache/\n").unwrap();
+    fs::OpenOptions::new()
+        .append(true)
+        .open(f.repo.join(".git/info/exclude"))
+        .unwrap()
+        .write_all(b"cache/\n")
+        .unwrap();
     fs::create_dir(path.join("cache")).unwrap();
     fs::write(path.join("cache/data"), "ignored data").unwrap();
     f.fail(&["rm", "local", "cache-task", "-y"], "被忽略");
@@ -2071,4 +2087,114 @@ fn opening_existing_windows_does_not_grow_the_operation_journal() {
     let before_rebuild = count();
     f.fail(&["open", "local", "existing"], "需要交互式终端");
     assert_eq!(count(), before_rebuild + 1, "重建窗口仍需记录启动过程");
+}
+
+#[test]
+fn new_initializes_task_state_skill_readonly_cli_and_scheme_a_cleanup() {
+    let f = Fixture::new();
+    // 配置启动命令，验证首次运行启动命令时即可读到 .twig/state.md 与 Skill 软链接。
+    fs::create_dir_all(f.repo.join(".twig")).unwrap();
+    fs::write(
+        f.repo.join(".twig/config.toml"),
+        "[[tmux.panes]]\nmode = \"process\"\ncommand = [\"sh\", \"-c\", \"test -f .twig/state.md && test -f .agents/skills/twig-task/SKILL.md && test -f .claude/skills/twig-task/SKILL.md && touch .startup-saw-state\"]\n",
+    )
+    .unwrap();
+    f.git(&["add", ".twig/config.toml"]);
+    f.git(&["commit", "-m", "add startup config"]);
+
+    f.ok(&["new", "local", "--no-fetch", "--no-open", "feat/state-demo"]);
+    let wt = f.root.join("feat/state-demo");
+
+    // 启动命令很快就会运行，等片刻确认其首次启动时已看到状态和 Skill。
+    let marker = wt.join(".startup-saw-state");
+    for _ in 0..40 {
+        if marker.exists() {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    }
+    assert!(
+        marker.exists(),
+        "启动程序首次运行时应已可见 state.md 和 Skill"
+    );
+    fs::remove_file(&marker).unwrap();
+
+    // 验证状态文件、Skill、相对软链接与干净的 git status。
+    let state_out = f.ok(&["state", "local", "feat/state-demo"]);
+    assert!(
+        state_out.starts_with("---\nstatus: pending\n---"),
+        "{state_out}"
+    );
+    assert!(state_out.contains("# feat/state-demo"), "{state_out}");
+    assert_eq!(
+        fs::read_link(wt.join(".agents/skills/twig-task")).unwrap(),
+        std::path::Path::new("../../.twig/skills/twig-task")
+    );
+    assert_eq!(
+        fs::read_link(wt.join(".claude/skills/twig-task")).unwrap(),
+        std::path::Path::new("../../.twig/skills/twig-task")
+    );
+    let git_status = String::from_utf8(
+        Command::new("git")
+            .current_dir(&wt)
+            .args(["status", "--porcelain"])
+            .output()
+            .unwrap()
+            .stdout,
+    )
+    .unwrap();
+    assert!(git_status.is_empty(), "git status 应保持干净：{git_status}");
+
+    // 其他 Skill 与 .twig/config.toml 仍可被 Git 正常识别。
+    fs::create_dir_all(wt.join(".agents/skills/team-skill")).unwrap();
+    fs::write(wt.join(".agents/skills/team-skill/SKILL.md"), "team\n").unwrap();
+    let git_status = String::from_utf8(
+        Command::new("git")
+            .current_dir(&wt)
+            .args(["status", "--porcelain", "--untracked-files=all"])
+            .output()
+            .unwrap()
+            .stdout,
+    )
+    .unwrap();
+    assert!(
+        git_status.contains(".agents/skills/team-skill/SKILL.md"),
+        "其他 Skill 不应被忽略：{git_status}"
+    );
+    fs::remove_dir_all(wt.join(".agents/skills/team-skill")).unwrap();
+
+    // 编辑 .twig/state.md 后，twig state 只读输出最新内容。
+    let updated = "---\nstatus: waiting_user\n---\n\n# 登录修复\n等待用户确认错误码\n";
+    fs::write(wt.join(".twig/state.md"), updated).unwrap();
+    assert_eq!(f.ok(&["state", "local", "feat/state-demo"]), updated);
+    f.fail(&["state", "local", "main"], "主工作目录");
+
+    // 篡改 Skill 文件会阻止默认 rm（必须 --delete-ignored）。
+    let original_skill = fs::read_to_string(wt.join(".twig/skills/twig-task/SKILL.md")).unwrap();
+    fs::write(wt.join(".twig/skills/twig-task/SKILL.md"), "tampered").unwrap();
+    f.fail(&["rm", "local", "feat/state-demo", "-y"], "被忽略");
+    fs::write(wt.join(".twig/skills/twig-task/SKILL.md"), &original_skill).unwrap();
+
+    // 新增无关 ignored 文件依然阻止默认 rm。
+    fs::OpenOptions::new()
+        .append(true)
+        .open(f.repo.join(".git/info/exclude"))
+        .unwrap()
+        .write_all(b".env\n")
+        .unwrap();
+    fs::write(wt.join(".env"), "TOKEN=1\n").unwrap();
+    f.fail(&["rm", "local", "feat/state-demo", "-y"], "被忽略");
+    fs::remove_file(wt.join(".env")).unwrap();
+
+    // 方案 A：仅存在已编辑的 .twig/state.md 和原样 Skill/软链接时，默认 rm 放行并在 stderr 提示。
+    let output = f.run(&["rm", "local", "feat/state-demo", "-y"]);
+    assert!(
+        output.status.success(),
+        "{}{}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(stderr.contains(".twig/state.md"), "{stderr}");
+    assert!(!wt.exists());
 }

@@ -861,6 +861,10 @@ fn tasks(frame: &mut Frame, area: Rect, app: &App) {
             } else {
                 &task.name
             }))];
+            if let Some(badge) = task_state_badge(task) {
+                name.push(Span::raw(" "));
+                name.push(badge);
+            }
             if app.notifications.manually_marked(project, &task.path) {
                 name.push(unread(1));
             }
@@ -1521,6 +1525,68 @@ fn monitor(frame: &mut Frame, area: Rect, app: &App) {
     );
 }
 
+fn task_state_style(status: crate::task_state::Status) -> Style {
+    use crate::task_state::Status;
+    match status {
+        Status::Pending => Style::default().fg(Color::DarkGray),
+        Status::InProgress => Style::default().fg(Color::Cyan),
+        Status::WaitingUser => Style::default()
+            .fg(Color::Yellow)
+            .add_modifier(Modifier::BOLD),
+        Status::Blocked => Style::default().fg(Color::Red),
+        Status::InReview => Style::default().fg(Color::Magenta),
+        Status::Done => Style::default().fg(Color::Green),
+    }
+}
+
+fn task_state_badge(task: &data::Task) -> Option<Span<'static>> {
+    let summary = task.task_state.as_ref()?;
+    if summary.error.is_some() {
+        Some(Span::styled("[状态异常]", Style::default().fg(Color::Red)))
+    } else {
+        summary
+            .status
+            .map(|status| Span::styled(format!("[{}]", status.label()), task_state_style(status)))
+    }
+}
+
+fn task_state_lines(task: &data::Task) -> Vec<Line<'static>> {
+    if task.name == "main" {
+        return Vec::new();
+    }
+    let Some(summary) = &task.task_state else {
+        return if task.checked.is_some() {
+            vec![Line::styled(
+                "任务状态：暂无（未创建 .twig/state.md）",
+                Style::default().fg(Color::DarkGray),
+            )]
+        } else {
+            Vec::new()
+        };
+    };
+    let mut lines = Vec::new();
+    if let Some(error) = &summary.error {
+        lines.push(Line::styled(
+            format!("任务状态（格式异常：{}）", safe(error)),
+            Style::default().fg(Color::Red),
+        ));
+    } else if summary.status.is_some() {
+        lines.push(Line::styled(
+            "任务状态",
+            Style::default().add_modifier(Modifier::BOLD),
+        ));
+    } else {
+        lines.push(Line::styled(
+            "任务状态（未设置阶段）",
+            Style::default().fg(Color::DarkGray),
+        ));
+    }
+    if !summary.body.is_empty() {
+        lines.extend(summary.body.lines().map(|line| Line::from(safe(line))));
+    }
+    lines
+}
+
 fn field(label: &str, value: &str) -> Line<'static> {
     Line::from(vec![
         Span::styled(format!("{label}  "), Style::default().fg(Color::DarkGray)),
@@ -1534,6 +1600,22 @@ fn detail_header(app: &App) -> Vec<Line<'static>> {
         return Vec::new();
     };
     let mut lines = vec![field("工作目录", &tilde(&task.path))];
+    if let Some(summary) = &task.task_state {
+        if let Some(error) = &summary.error {
+            lines.push(Line::from(vec![
+                Span::styled("任务阶段  ", Style::default().fg(Color::DarkGray)),
+                Span::styled(
+                    format!("格式异常：{}", safe(error)),
+                    Style::default().fg(Color::Red),
+                ),
+            ]));
+        } else if let Some(status) = summary.status {
+            lines.push(Line::from(vec![
+                Span::styled("任务阶段  ", Style::default().fg(Color::DarkGray)),
+                Span::styled(status.label(), task_state_style(status)),
+            ]));
+        }
+    }
     if let Some(error) = &task.error {
         lines.push(Line::styled(
             format!("! 工作区异常：{}", safe(error)),
@@ -1630,6 +1712,12 @@ fn sessions(frame: &mut Frame, area: Rect, app: &App) {
         );
     }
     let mut lines = Vec::new();
+    let state_section = app.task().map(task_state_lines).unwrap_or_default();
+    let no_sessions = sessions.is_empty() && claude.is_empty() && antigravity.is_empty();
+    if no_sessions && !state_section.is_empty() {
+        lines.extend(state_section.clone());
+        lines.push(Line::default());
+    }
     let shared_error = match (
         &app.snapshot.codex_error,
         &app.snapshot.claude_error,
@@ -1663,7 +1751,6 @@ fn sessions(frame: &mut Frame, area: Rect, app: &App) {
             Style::default().fg(Color::Yellow),
         ));
     }
-    let no_sessions = sessions.is_empty() && claude.is_empty() && antigravity.is_empty();
     for session in claude {
         let stale = app.snapshot.claude_error.is_some() || is_stale(app.snapshot.claude_checked);
         lines.push(Line::styled(
@@ -1811,6 +1898,10 @@ fn sessions(frame: &mut Frame, area: Rect, app: &App) {
                 Style::default().fg(Color::Red),
             ));
         }
+    }
+    if !no_sessions && !state_section.is_empty() {
+        lines.push(Line::default());
+        lines.extend(state_section);
     }
     frame.render_widget(
         Paragraph::new(Text::from(lines))
@@ -2486,6 +2577,7 @@ mod tests {
                     git: "干净".into(),
                     window: "已打开".into(),
                     error: None,
+                    task_state: None,
                     checked: None,
                 }],
             });
@@ -3391,5 +3483,87 @@ mod tests {
         assert!(!screen.contains("Agy 状态不可用："), "{screen}");
         assert!(!screen.contains("[zed].ssh_host"), "{screen}");
         assert!(!screen.contains("Zed"), "{screen}");
+    }
+
+    #[test]
+    fn task_list_and_detail_display_task_state_and_malformed_warning() {
+        let mut app = fixture();
+        app.snapshot.threads.clear();
+        app.thread = None;
+        let waiting = data::Task {
+            name: "feat/login".into(),
+            path: "/alpha/wt-login".into(),
+            branch: "feat/login".into(),
+            git: "干净".into(),
+            window: "已打开".into(),
+            error: None,
+            task_state: Some(crate::task_state::parse(
+                "---\nstatus: waiting_user\n---\n\n# 修复登录\n请确认错误码兼容性\n",
+            )),
+            checked: Some(Instant::now()),
+        };
+        let malformed = data::Task {
+            name: "feat/broken".into(),
+            path: "/alpha/wt-broken".into(),
+            branch: "feat/broken".into(),
+            git: "干净".into(),
+            window: "已关闭".into(),
+            error: None,
+            task_state: Some(crate::task_state::parse(
+                "---\nstatus: unknown_stage\n---\n\n原文保留显示\n",
+            )),
+            checked: Some(Instant::now()),
+        };
+        let legacy = data::Task {
+            name: "feat/legacy".into(),
+            path: "/alpha/wt-legacy".into(),
+            branch: "feat/legacy".into(),
+            git: "干净".into(),
+            window: "已关闭".into(),
+            error: None,
+            task_state: None,
+            checked: Some(Instant::now()),
+        };
+        app.snapshot.repos[0].tasks.push(waiting);
+        app.snapshot.repos[0].tasks.push(malformed);
+        app.snapshot.repos[0].tasks.push(legacy);
+        app.task = Some("/alpha/wt-login".into());
+        app.reconcile();
+
+        let task_screen = text(&render(&app, 100, 12, tasks));
+        assert!(
+            task_screen.contains("feat/login [等待用户]"),
+            "{task_screen}"
+        );
+        assert!(
+            task_screen.contains("feat/broken [状态异常]"),
+            "{task_screen}"
+        );
+        assert!(task_screen.contains("feat/legacy"), "{task_screen}");
+        assert!(!task_screen.contains("feat/legacy ["), "{task_screen}");
+
+        let detail_screen = text(&render(&app, 82, 18, sessions));
+        assert!(
+            detail_screen.contains("任务阶段  等待用户"),
+            "{detail_screen}"
+        );
+        assert!(
+            detail_screen.contains("请确认错误码兼容性"),
+            "{detail_screen}"
+        );
+
+        app.task = Some("/alpha/wt-broken".into());
+        app.reconcile();
+        let broken_detail = text(&render(&app, 82, 18, sessions));
+        assert!(broken_detail.contains("格式异常"), "{broken_detail}");
+        assert!(broken_detail.contains("原文保留显示"), "{broken_detail}");
+
+        app.task = Some("/alpha/wt-legacy".into());
+        app.reconcile();
+        let legacy_detail = text(&render(&app, 82, 18, sessions));
+        assert!(
+            legacy_detail.contains("任务状态：暂无（未创建 .twig/state.md）"),
+            "{legacy_detail}"
+        );
     }
 }

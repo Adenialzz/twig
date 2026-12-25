@@ -3263,7 +3263,7 @@ fn slow_delete_query_can_be_cancelled_then_complete_and_delete() {
         .args(["-c", "command -v git"])
         .output()
         .unwrap();
-    fs::write(f.bin.join("git"), "#!/bin/sh\ncase \" $* \" in *' --ignored '* ) if [ ! -f \"$TWIG_QUERY_DONE\" ]; then sleep 3; touch \"$TWIG_QUERY_DONE\"; fi;; esac\nexec \"$TWIG_REAL_GIT\" \"$@\"\n").unwrap();
+    fs::write(f.bin.join("git"), "#!/bin/sh\ncase \" $* \" in *' --ignored'* ) if [ ! -f \"$TWIG_QUERY_DONE\" ]; then sleep 3; touch \"$TWIG_QUERY_DONE\"; fi;; esac\nexec \"$TWIG_REAL_GIT\" \"$@\"\n").unwrap();
     fs::set_permissions(f.bin.join("git"), fs::Permissions::from_mode(0o755)).unwrap();
     let mut command = Command::new(env!("CARGO_BIN_EXE_twig"));
     f.env(&mut command);
@@ -3412,7 +3412,12 @@ fn delete_ignored_defaults_on_and_keeps_default_cancel() {
         )
         .unwrap();
         let path = PathBuf::from(state["auth"]["path"].as_str().unwrap());
-        fs::write(f.repo.join(".git/info/exclude"), ".venv/\n").unwrap();
+        fs::OpenOptions::new()
+            .append(true)
+            .open(f.repo.join(".git/info/exclude"))
+            .unwrap()
+            .write_all(b".venv/\n")
+            .unwrap();
         fs::create_dir(path.join(".venv")).unwrap();
         fs::write(path.join(".venv/data"), "ignored").unwrap();
         let mut p = f.terminal(false);
@@ -3737,6 +3742,35 @@ fn stalled_optional_backend_does_not_block_core_navigation_or_workbench() {
     p.clear_output();
     p.send(b"\x17d");
     p.wait("任务 / ");
+    p.send(b"q");
+    assert!(p.wait_exit().success());
+}
+
+#[test]
+fn console_new_initializes_task_state_and_displays_stage_and_body_readonly() {
+    let f = Fixture::core();
+    f.init();
+    let state: serde_json::Value = serde_json::from_slice(
+        &fs::read(support::project_dir(&f.repo, &f.registry).join("state.json")).unwrap(),
+    )
+    .unwrap();
+    let auth_path = PathBuf::from(state["auth"]["path"].as_str().unwrap());
+    let custom_state = "---\nstatus: waiting_user\n---\n\n# 鉴权改造\n等待用户确认回调格式\n";
+    fs::write(auth_path.join(".twig/state.md"), custom_state).unwrap();
+
+    let mut p = f.terminal(false);
+    p.wait_screen("auth");
+    p.send(b"2");
+    p.wait_screen("[等待用户]");
+    p.send(b"/auth\r");
+    p.wait_screen("任务阶段");
+    p.wait_screen("等待用户确认回调格式");
+
+    // 浏览不改写 .twig/state.md。
+    assert_eq!(
+        fs::read_to_string(auth_path.join(".twig/state.md")).unwrap(),
+        custom_state
+    );
     p.send(b"q");
     assert!(p.wait_exit().success());
 }

@@ -55,6 +55,14 @@ twig ls myapp
 
 Open/Closed 表示 tmux 窗口存在/不存在，不代表 Agent 运行状态；Clean/Dirty 是普通 Git 状态，不包含 ignored 文件；Missing 表示未创建或已移除的 Worktree；Mismatch 表示目录、分支或归属异常，应阅读 stderr 的具体原因。命令可能显示 Mismatch 后仍成功退出，不能只凭退出码判断所有任务健康。
 
+## state：查看任务状态
+
+```sh
+twig state myapp auth
+```
+
+PROJECT 和 NAME 必填。只读输出任务 Worktree 中的 `.twig/state.md` 内容，不修改任何文件，也不依赖 Twig 后台。需要更新阶段或正文时，直接用编辑器修改 Worktree 中的 `.twig/state.md`。
+
 ## new：创建新任务
 
 ```sh
@@ -63,6 +71,8 @@ twig new myapp feat/login --base develop --no-open
 ```
 
 PROJECT 和 NAME 必填。`--base BRANCH` 选择已有本地基础分支，默认项目 base。新建任务分支前默认 fetch 所选 base 的远端 upstream，并从取得的远端提交创建；不更新本地 base 或主工作目录，也不包含本地 base 独有的未推送提交。缺少远端 upstream 或 fetch 失败时停止，不创建任务记录、分支或窗口。`--no-fetch` 使用本地 base，适用于离线、纯本地仓库或需要本地提交的情况。复用已有分支时保留原提交，不执行 fetch。 `--no-open` 仅跳过进入，仍创建窗口并执行启动配置。默认成功后打开 Twig 内置终端工作台，Ctrl-W d 返回 Console 并选中该任务；非交互环境进入失败时已经创建的资源仍保留。
+
+新任务在创建 Worktree 后、启动程序或创建受管会话前，自动初始化 `.twig/state.md`（初始阶段 `pending`）和内置 `twig-task` Skill（位于 `.twig/skills/twig-task/SKILL.md`，并通过相对软链接挂到 `.agents/skills/twig-task` 与 `.claude/skills/twig-task`），由共享 Git 目录 `info/exclude` 精确忽略，不污染 `git status`。遇到同名文件、目录、冲突链接或指向 Worktree 外的软链接时报错并保留现场。注意：Claude Code 在 Worktree 存在 `.claude/skills/` 时不再回退读取主仓库中未提交的本地 `.claude/skills/`（已提交到 Git 的项目 Skill 和全局 Skill 不受影响）。
 
 同名本地分支或远端跟踪分支存在时，new 询问是否使用它创建任务，默认取消。本地同名分支优先；只有远端跟踪分支时，使用本机已 fetch 的引用，多个 remote 同名则输入编号选择，再确认。远端来源确认后创建本地分支并建立 upstream 跟踪关系；本地来源直接复用。两者均保留已有提交并忽略 --base。不自动 fetch，不保证引用反映远端实时状态；需要更新时先自行 git fetch。分支被其他 Worktree 占用时显示路径并拒绝；非交互环境请改用交互终端或 Console 确认。已登记同名任务时直接报错，包括创建失败留下记录、窗口或 Worktree 缺失的情况；不复用、不恢复、不修改已有资源。已有任务用 `twig open PROJECT NAME` 或 Console 任务列表进入；Worktree 缺失时先按故障排查指南处理。不会接管外部目录或窗口。任务路径不能与已有任务相互包含，中间目录不能是符号链接或其他仓库。创建失败不强制回滚；恢复方式见 `twig guide troubleshooting`。
 
@@ -100,7 +110,7 @@ twig rm myapp auth --keep-branch --delete-ignored --yes
 | --delete-ignored | 显式允许移除 ignored 文件及目录内容，仍保护未提交/未跟踪文件 |
 | -y, --yes | 仅跳过确认，不绕过检查 |
 
-没有 force 选项。默认拒绝脏文件、ignored 文件、活动进程、未合并或相对本地 upstream 尚未推送的提交。完整条件、删除顺序和部分失败见 [安全清理](cleanup.md)（`twig guide cleanup`）。
+没有 force 选项。默认拒绝脏文件、活动进程、未合并或相对本地 upstream 尚未推送的提交，以及除任务自有 `.twig/state.md` 与未改动 `twig-task` Skill/软链接外的其他 ignored 文件。完整条件、删除顺序和部分失败见 [安全清理](cleanup.md)（`twig guide cleanup`）。
 
 ## console：交互面板
 

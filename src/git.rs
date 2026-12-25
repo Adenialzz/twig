@@ -143,19 +143,28 @@ pub fn ignored(path: &Path) -> Result<Vec<String>> {
     let text = git(
         path,
         &[
-            "ls-files",
-            "--others",
-            "--ignored",
-            "--exclude-standard",
-            "--directory",
+            "status",
+            "--porcelain",
             "-z",
+            "--untracked-files=all",
+            "--ignored=matching",
         ],
     )?;
-    let mut paths: Vec<_> = text
-        .split('\0')
-        .filter(|s| !s.is_empty())
-        .map(str::to_owned)
-        .collect();
+    let mut paths = Vec::new();
+    let mut fields = text.split('\0');
+    while let Some(entry) = fields.next() {
+        if entry.len() < 4 {
+            continue;
+        }
+        let code = &entry[..2];
+        let bytes = code.as_bytes();
+        if matches!(bytes[0], b'R' | b'C') || matches!(bytes[1], b'R' | b'C') {
+            fields.next();
+        }
+        if code == "!!" {
+            paths.push(entry[3..].to_owned());
+        }
+    }
     paths.sort();
     Ok(paths)
 }
