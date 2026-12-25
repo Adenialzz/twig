@@ -228,11 +228,19 @@ pub struct UnreadTask {
 
 pub struct RecentTask {
     key: (String, String),
+    current: bool,
 }
 
 impl RecentTask {
     pub fn new(key: (String, String)) -> Self {
-        Self { key }
+        Self {
+            key,
+            current: false,
+        }
+    }
+
+    pub fn current(key: (String, String)) -> Self {
+        Self { key, current: true }
     }
 }
 
@@ -298,10 +306,14 @@ fn list_key(key: KeyEvent, prefix: &mut bool, index: Option<usize>, len: usize) 
 impl TaskPicker {
     pub fn new(recent: anyhow::Result<Vec<RecentTask>>) -> Self {
         match recent {
-            Ok(recent) => Self {
-                recent,
-                ..Self::default()
-            },
+            Ok(recent) => {
+                let recent_index = recent.iter().position(|task| !task.current).unwrap_or(0);
+                Self {
+                    recent,
+                    recent_index,
+                    ..Self::default()
+                }
+            }
             Err(error) => Self {
                 recent_error: Some(format!("读取最近任务失败：{error:#}")),
                 ..Self::default()
@@ -337,6 +349,10 @@ impl TaskPicker {
             }
             if c == 'u' {
                 if let Some(row) = self.recent.get(self.recent_index) {
+                    if row.current {
+                        self.feedback = Some("当前正在查看该任务".into());
+                        return PickerAction::Stay;
+                    }
                     let (project, task) = row.key.clone();
                     return PickerAction::Mark(project, task);
                 }
@@ -361,8 +377,12 @@ impl TaskPicker {
         match action {
             ListAction::Close => PickerAction::Close,
             ListAction::Open(i) if self.showing_recent => {
-                let (project, task) = self.recent[i].key.clone();
-                PickerAction::Recent(project, task)
+                if self.recent[i].current {
+                    PickerAction::Close
+                } else {
+                    let (project, task) = self.recent[i].key.clone();
+                    PickerAction::Recent(project, task)
+                }
             }
             ListAction::Open(i) => PickerAction::Open(tasks[i].notice.clone()),
             ListAction::Select(i) => {
@@ -400,7 +420,7 @@ impl TaskPicker {
             height,
         );
         let empty = if self.showing_recent {
-            self.recent_error.as_deref().unwrap_or("暂无其他最近任务")
+            self.recent_error.as_deref().unwrap_or("暂无最近任务")
         } else {
             "暂无未读任务"
         };
@@ -494,7 +514,7 @@ impl TaskPicker {
         } else {
             self.unread_index(tasks)
         };
-        let row = |index, project: &String, task: &String, count: Option<usize>| {
+        let row = |index, project: &String, task: &String, current: bool, count: Option<usize>| {
             let active = selected == Some(index);
             let marker = if active { "› " } else { "  " };
             let label = if task == "main" {
@@ -502,6 +522,7 @@ impl TaskPicker {
             } else {
                 task
             };
+            let task_text = task_label(label, current, task_width);
             let status =
                 if running.is_some_and(|keys| keys.contains(&(project.clone(), task.clone()))) {
                     "运行中"
@@ -511,7 +532,7 @@ impl TaskPicker {
             let count = count.map(|count| count.to_string()).unwrap_or_default();
             let line = columns(
                 marker,
-                label,
+                &task_text,
                 project,
                 Span::styled(field(status, status_width, false), Color::Cyan),
                 Span::styled(field(&count, unread_width, true), Color::Yellow),
@@ -540,7 +561,7 @@ impl TaskPicker {
                             unread.notice.project == *project && unread.notice.task == *task
                         })
                         .map(|unread| unread.count);
-                    row(index, project, task, count)
+                    row(index, project, task, recent.current, count)
                 })
                 .collect()
         } else {
@@ -552,6 +573,7 @@ impl TaskPicker {
                         index,
                         &unread.notice.project,
                         &unread.notice.task,
+                        false,
                         Some(unread.count),
                     )
                 })
@@ -577,7 +599,7 @@ impl TaskPicker {
     }
 }
 
-fn field(value: &str, width: usize, right_aligned: bool) -> String {
+fn truncate(value: &str, width: usize) -> String {
     use unicode_width::{UnicodeWidthChar, UnicodeWidthStr};
     let mut text: String = value.chars().filter(|c| !c.is_control()).collect();
     if text.width() > width {
@@ -593,11 +615,32 @@ fn field(value: &str, width: usize, right_aligned: bool) -> String {
             text.push('…');
         }
     }
+    text
+}
+
+fn field(value: &str, width: usize, right_aligned: bool) -> String {
+    use unicode_width::UnicodeWidthStr;
+    let text = truncate(value, width);
     let padding = " ".repeat(width.saturating_sub(text.width()));
     if right_aligned {
         format!("{padding}{text}")
     } else {
         format!("{text}{padding}")
+    }
+}
+
+fn task_label(label: &str, current: bool, width: usize) -> String {
+    use unicode_width::UnicodeWidthStr;
+    if !current {
+        return label.to_owned();
+    }
+    let suffix = " [当前]";
+    let suffix_width = suffix.width();
+    let clean: String = label.chars().filter(|c| !c.is_control()).collect();
+    if width <= suffix_width || clean.width() + suffix_width <= width {
+        format!("{clean}{suffix}")
+    } else {
+        format!("{}{suffix}", truncate(&clean, width - suffix_width))
     }
 }
 
@@ -790,6 +833,72 @@ mod picker_tests {
                 .map(|cell| cell.symbol())
                 .collect::<String>();
             assert!(text.contains("task29"));
+        }
+    }
+
+    #[test]
+    fn recent_picker_marks_current_task_and_defaults_to_previous_task() {
+        let mut picker = TaskPicker::new(Ok(vec![
+            RecentTask::current(("demo".into(), "current-task".into())),
+            RecentTask::new(("demo".into(), "previous-task".into())),
+        ]));
+        picker.key(KeyEvent::new(KeyCode::Tab, KeyModifiers::NONE), &[]);
+        // 默认选中第一个非当前任务，方便一键切回上一个任务。
+        assert_eq!(picker.recent_index, 1);
+        assert!(matches!(
+            picker.key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE), &[]),
+            PickerAction::Recent(project, task) if project == "demo" && task == "previous-task"
+        ));
+
+        // 上移到当前任务后，uu 给出提示且不触发未读标记，Enter 直接关闭弹窗。
+        picker.key(KeyEvent::new(KeyCode::Up, KeyModifiers::NONE), &[]);
+        assert_eq!(picker.recent_index, 0);
+        assert!(matches!(
+            picker.key(KeyEvent::new(KeyCode::Char('u'), KeyModifiers::NONE), &[]),
+            PickerAction::Stay
+        ));
+        assert!(matches!(
+            picker.key(KeyEvent::new(KeyCode::Char('u'), KeyModifiers::NONE), &[]),
+            PickerAction::Stay
+        ));
+        assert_eq!(picker.feedback.as_deref(), Some("当前正在查看该任务"));
+        assert!(matches!(
+            picker.key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE), &[]),
+            PickerAction::Close
+        ));
+
+        // 只有当前任务时，光标停在当前任务自身。
+        let only_current = TaskPicker::new(Ok(vec![RecentTask::current((
+            "demo".into(),
+            "solo".into(),
+        ))]));
+        assert_eq!(only_current.recent_index, 0);
+    }
+
+    #[test]
+    fn current_task_tag_stays_visible_when_long_name_truncates() {
+        let key = ("long-project".to_owned(), "超长任务名称".repeat(10));
+        let running = [key.clone()].into_iter().collect();
+        let mut picker = TaskPicker::new(Ok(vec![RecentTask::current(key)]));
+        picker.key(KeyEvent::new(KeyCode::Tab, KeyModifiers::NONE), &[]);
+        for width in [38, 65, 100] {
+            let mut terminal = Terminal::new(TestBackend::new(width, 20)).unwrap();
+            terminal
+                .draw(|frame| picker.draw(frame, &[], Some(&running)))
+                .unwrap();
+            let buffer = terminal.backend().buffer();
+            let mut text = String::new();
+            for y in 0..buffer.area.height {
+                let mut x = 0;
+                while x < buffer.area.width {
+                    let symbol = buffer[(x, y)].symbol();
+                    text.push_str(symbol);
+                    x += Span::raw(symbol).width().max(1) as u16;
+                }
+                text.push('\n');
+            }
+            assert!(text.contains("… [当前]"), "width={width}: {text}");
+            assert!(text.contains("运行中"), "width={width}: {text}");
         }
     }
 }

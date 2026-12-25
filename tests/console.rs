@@ -1989,7 +1989,17 @@ fn recent_picker_switches_projects_and_preserves_the_original_shell() {
     p.wait_screen("Tab 切换 · Enter 进入 · Esc 关闭");
     p.wait_task_row("› auth other", true);
     p.wait_task_row("removed demo", false);
-    p.wait_task_row("auth demo", false);
+    p.wait_task_row("auth [当前] demo", true);
+    p.send(b"k");
+    p.wait_task_row("› auth [当前] demo", true);
+    p.send(b"uu");
+    p.wait_screen("当前正在查看该任务");
+    p.send(b"\r");
+    p.wait_screen_absent("[最近]");
+    p.wait_screen_absent("Tab 切换 · Enter 进入");
+    p.send(b"\x17u\t");
+    p.wait_screen("Tab 切换 · Enter 进入 · Esc 关闭");
+    p.wait_task_row("› auth other", true);
     p.send(b"uuuu");
     p.wait_task_row("auth other 1", true);
     p.send(b"\t");
@@ -2004,6 +2014,7 @@ fn recent_picker_switches_projects_and_preserves_the_original_shell() {
     p.wait_screen("other · 全局 Agent");
     p.send(b"\x17u\t");
     p.wait_screen("Tab 切换 · Enter 进入 · Esc 关闭");
+    p.wait_task_row("auth [当前] other", true);
     p.wait_task_row("› auth demo", true);
     p.send(b"\r");
     p.wait_screen("demo · 全局 Agent");
@@ -2014,6 +2025,7 @@ fn recent_picker_switches_projects_and_preserves_the_original_shell() {
     p.send(b"\x17u\t");
     p.wait_screen("Tab 切换 · Enter 进入 · Esc 关闭");
     p.wait_task_row("› auth demo", true);
+    p.wait_task_row("[当前]", false);
     p.send(b"\x17u");
     p.wait_screen_absent("[最近]");
     p.wait_screen_absent("Tab 切换 · Enter 进入");
