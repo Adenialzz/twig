@@ -592,17 +592,22 @@ fn recent_tasks(
             .state()
             .with_context(|| format!("无法读取项目 {alias} 的任务登记表"))?;
         for (task, used) in entry.task_last_used {
-            if (task == "main" || registered.contains_key(&task))
-                && current != Some((alias.as_str(), task.as_str()))
-            {
-                tasks.push((std::cmp::Reverse(used), alias.clone(), task));
+            if task == "main" || registered.contains_key(&task) {
+                let is_current = current == Some((alias.as_str(), task.as_str()));
+                tasks.push((std::cmp::Reverse(used), alias.clone(), task, is_current));
             }
         }
     }
     tasks.sort();
     Ok(tasks
         .into_iter()
-        .map(|(_, project, task)| RecentTask::new((project, task)))
+        .map(|(_, project, task, is_current)| {
+            if is_current {
+                RecentTask::current((project, task))
+            } else {
+                RecentTask::new((project, task))
+            }
+        })
         .collect())
 }
 
