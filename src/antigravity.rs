@@ -99,6 +99,8 @@ struct HookPayload {
     termination_reason: Option<String>,
     #[serde(default)]
     continuation_active: bool,
+    #[serde(default)]
+    fully_idle: Option<bool>,
 }
 
 pub fn state_path(registry: &Path) -> Result<PathBuf> {
@@ -398,13 +400,19 @@ fn apply_hook(
                 entry.status = AntigravityState::Busy;
             }
             "Stop" => {
-                entry.status = if payload.termination_reason.as_deref() == Some("ERROR") {
-                    AntigravityState::Failed
+                let reason = payload.termination_reason.as_deref();
+                if reason == Some("ERROR") {
+                    entry.status = AntigravityState::Failed;
+                    if !payload.continuation_active && !entry.is_subagent() {
+                        entry.completed_seq += 1;
+                    }
+                } else if reason != Some("USER_CANCELED") && payload.fully_idle == Some(false) {
+                    entry.status = AntigravityState::Busy;
                 } else {
-                    AntigravityState::Idle
-                };
-                if !payload.continuation_active && !entry.is_subagent() {
-                    entry.completed_seq += 1;
+                    entry.status = AntigravityState::Idle;
+                    if !payload.continuation_active && !entry.is_subagent() {
+                        entry.completed_seq += 1;
+                    }
                 }
             }
             _ => {}
@@ -804,6 +812,135 @@ mod tests {
             })
             .unwrap();
         assert!(emitted.is_empty());
+    }
+
+    #[test]
+    fn stop_while_waiting_for_background_tasks_stays_busy_until_fully_idle() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("antigravity.json");
+        let cursor = dir.path().join("antigravity-cursor.json");
+        let mut observer = Observer::with_path(cursor.clone()).unwrap();
+        let mut emitted = Vec::new();
+
+        let hook = |event: &str, reason: Option<&str>, fully_idle: Option<bool>| -> HookPayload {
+            let mut value = serde_json::json!({
+                "conversationId": "bg-1",
+                "cwd": "/tmp/work",
+                "hookEventName": event,
+                "modelName": "gemini-pro",
+                "terminationReason": reason,
+                "continuationActive": false
+            });
+            if let Some(idle) = fully_idle {
+                value["fullyIdle"] = serde_json::json!(idle);
+            }
+            serde_json::from_value(value).unwrap()
+        };
+
+        apply_hook(
+            &path,
+            Some(&cursor),
+            hook("PreInvocation", None, None),
+            10,
+            None,
+            None,
+        )
+        .unwrap();
+        let sessions = query_path(&path, |_, _| true).unwrap();
+        observer
+            .observe(&sessions, |_, id| {
+                emitted.push(id.to_owned());
+                Ok(())
+            })
+            .unwrap();
+        assert!(emitted.is_empty());
+
+        // 后台 shell 命令未结束时先退出对话：fullyIdle = false，应保持运行中且不产生未读
+        apply_hook(
+            &path,
+            Some(&cursor),
+            hook("Stop", Some("NO_TOOL_CALL"), Some(false)),
+            11,
+            None,
+            None,
+        )
+        .unwrap();
+        let sessions = query_path(&path, |_, _| true).unwrap();
+        assert_eq!(sessions[0].status, AntigravityState::Busy);
+        assert_eq!(sessions[0].completed_seq, 0);
+        observer
+            .observe(&sessions, |_, id| {
+                emitted.push(id.to_owned());
+                Ok(())
+            })
+            .unwrap();
+        assert!(emitted.is_empty());
+
+        // 后台命令完成唤醒后真正结束：fullyIdle = true，标为空闲并只记 1 次未读
+        apply_hook(
+            &path,
+            Some(&cursor),
+            hook("PreInvocation", None, None),
+            12,
+            None,
+            None,
+        )
+        .unwrap();
+        apply_hook(
+            &path,
+            Some(&cursor),
+            hook("Stop", Some("NO_TOOL_CALL"), Some(true)),
+            13,
+            None,
+            None,
+        )
+        .unwrap();
+        let sessions = query_path(&path, |_, _| true).unwrap();
+        assert_eq!(sessions[0].status, AntigravityState::Idle);
+        assert_eq!(sessions[0].completed_seq, 1);
+        observer
+            .observe(&sessions, |_, id| {
+                emitted.push(id.to_owned());
+                Ok(())
+            })
+            .unwrap();
+        assert_eq!(emitted, vec!["agy:bg-1:10:1"]);
+
+        // 出错即使 fullyIdle = false 也应标为失败并提醒
+        apply_hook(
+            &path,
+            Some(&cursor),
+            hook("Stop", Some("ERROR"), Some(false)),
+            14,
+            None,
+            None,
+        )
+        .unwrap();
+        let sessions = query_path(&path, |_, _| true).unwrap();
+        assert_eq!(sessions[0].status, AntigravityState::Failed);
+        assert_eq!(sessions[0].completed_seq, 2);
+
+        // 用户主动取消即使 fullyIdle = false 也不应卡在运行中
+        apply_hook(
+            &path,
+            Some(&cursor),
+            hook("PreInvocation", None, None),
+            15,
+            None,
+            None,
+        )
+        .unwrap();
+        apply_hook(
+            &path,
+            Some(&cursor),
+            hook("Stop", Some("USER_CANCELED"), Some(false)),
+            16,
+            None,
+            None,
+        )
+        .unwrap();
+        let sessions = query_path(&path, |_, _| true).unwrap();
+        assert_eq!(sessions[0].status, AntigravityState::Idle);
     }
 
     #[test]
