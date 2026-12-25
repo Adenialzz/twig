@@ -983,6 +983,7 @@ fn collect(
                                 task: Some(Completion {
                                     claude: Some(status),
                                     antigravity: false,
+                                    antigravity_waiting: false,
                                     message: false,
                                     project: project.clone(),
                                     task: task.name.clone(),
@@ -1035,7 +1036,7 @@ fn collect(
                         }
                     }
                     if let Some(observer) = antigravity_observer.as_mut() {
-                        let result = observer.observe(&relevant, |session, id| {
+                        let result = observer.observe(&relevant, |session, waiting, id| {
                             let (project, path) =
                                 &snapshot.antigravity_associations[&session.key()];
                             let task = snapshot
@@ -1051,6 +1052,7 @@ fn collect(
                                     task: Some(Completion {
                                         claude: None,
                                         antigravity: true,
+                                        antigravity_waiting: waiting,
                                         message: false,
                                         project: project.clone(),
                                         task: task.name.clone(),
@@ -1120,6 +1122,7 @@ fn collect(
                                     task: Some(Completion {
                                         claude: None,
                                         antigravity: false,
+                                        antigravity_waiting: false,
                                         message: true,
                                         project: project.clone(),
                                         task: task.clone(),
@@ -1244,6 +1247,7 @@ fn collect(
                                         task: Some(Completion {
                                             claude: None,
                                             antigravity: false,
+                                            antigravity_waiting: false,
                                             message: false,
                                             project: project.to_owned(),
                                             path: task_path.to_owned(),
@@ -1443,6 +1447,7 @@ mod tests {
             started_at: 1,
             updated_at: 1,
             completed_seq: 0,
+            waiting_seq: 0,
             pid: None,
             pid_starttime: None,
         };
@@ -1608,6 +1613,7 @@ mod tests {
             out.send(Completion {
                 claude: None,
                 antigravity: false,
+                antigravity_waiting: false,
                 message: false,
                 project: "repo".into(),
                 path: "/repo".into(),

@@ -1134,7 +1134,13 @@ fn agy_groups<'a>(
 fn active_agy_groups(snapshot: &data::Snapshot, project: &str) -> usize {
     agy_sessions(snapshot, project, None)
         .into_iter()
-        .filter(|s| s.status == twig_cli::notification::AntigravityState::Busy)
+        .filter(|s| {
+            matches!(
+                s.status,
+                twig_cli::notification::AntigravityState::Busy
+                    | twig_cli::notification::AntigravityState::Waiting
+            )
+        })
         .map(crate::antigravity::Session::root_id)
         .collect::<std::collections::HashSet<_>>()
         .len()
@@ -2670,6 +2676,7 @@ mod tests {
                 started_at: 1,
                 updated_at: 2,
                 completed_seq: 0,
+                waiting_seq: 0,
                 pid: None,
                 pid_starttime: None,
             },
@@ -2682,6 +2689,7 @@ mod tests {
                 started_at: 1,
                 updated_at: 2,
                 completed_seq: 0,
+                waiting_seq: 0,
                 pid: None,
                 pid_starttime: None,
             },
@@ -2887,6 +2895,7 @@ mod tests {
                 super::super::notifications::Completion {
                     claude,
                     antigravity: false,
+                    antigravity_waiting: false,
                     message: false,
                     project: "alpha".into(),
                     task: "main".into(),
@@ -3213,6 +3222,7 @@ mod tests {
             started_at: 1,
             updated_at: 2,
             completed_seq: 1,
+            waiting_seq: 0,
             pid: None,
             pid_starttime: None,
         }];
@@ -3224,6 +3234,7 @@ mod tests {
             super::super::notifications::Completion {
                 claude: None,
                 antigravity: true,
+                antigravity_waiting: false,
                 message: false,
                 project: "alpha".into(),
                 task: "main".into(),
@@ -3246,6 +3257,20 @@ mod tests {
             detail_screen.contains("Agy · gemini-pro · 运行中"),
             "{detail_screen}"
         );
+
+        app.snapshot.antigravity[0].status = twig_cli::notification::AntigravityState::Waiting;
+        assert_eq!(active_agy_groups(&app.snapshot, "alpha"), 1);
+        assert!(workbench_summary(&app.snapshot).starts_with("等待处理 1"));
+        let task_screen = text(&render(&app, 120, 10, tasks));
+        assert!(task_screen.contains("等待处理 1"), "{task_screen}");
+        app.monitor_idle = false;
+        let monitor_screen = text(&render(&app, 60, 12, monitor));
+        assert!(monitor_screen.contains("Agy 等待处理"), "{monitor_screen}");
+        let detail_screen = text(&render(&app, 70, 20, sessions));
+        assert!(
+            detail_screen.contains("Agy · gemini-pro · 等待处理"),
+            "{detail_screen}"
+        );
     }
 
     #[test]
@@ -3266,6 +3291,7 @@ mod tests {
                 started_at: 1,
                 updated_at: 2,
                 completed_seq: 0,
+                waiting_seq: 0,
                 pid: None,
                 pid_starttime: None,
             }

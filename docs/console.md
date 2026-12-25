@@ -131,12 +131,24 @@ Antigravity (`agy`) 通过官方 `hooks.json` 生命周期钩子向 Twig 上报�
   "twig-status": {
     "SessionStart": [{ "type": "command", "command": "twig agy-hook", "timeout": 5 }],
     "PreInvocation": [{ "type": "command", "command": "twig agy-hook", "timeout": 5 }],
+    "PreToolUse": [
+      {
+        "matcher": "ask_question",
+        "hooks": [{ "type": "command", "command": "twig agy-hook", "timeout": 5 }]
+      }
+    ],
+    "PostToolUse": [
+      {
+        "matcher": "ask_question",
+        "hooks": [{ "type": "command", "command": "twig agy-hook", "timeout": 5 }]
+      }
+    ],
     "Stop": [{ "type": "command", "command": "twig agy-hook", "timeout": 5 }]
   }
 }
 ```
 
-配置后，Console 的任务列表（`Agy` 列 / 窄屏 `Agent` 列）、左下全局监控、任务详情与未读提醒（`✓ Antigravity 本轮已完成`）均会自动展示关联的 Antigravity 会话；Twig 刷新时也会核对对应进程存活，异常退出的会话不会残留为「运行中」。
+配置后，Console 的任务列表（`Agy` 列 / 窄屏 `Agent` 列）、左下全局监控、任务详情与未读提醒（`✓ Antigravity 本轮已完成` / `Antigravity 等待处理`）均会自动展示关联的 Antigravity 会话；Twig 刷新时也会核对对应进程存活，异常退出的会话不会残留为「运行中」。等待后台任务唤醒期间（`Stop` 钩子的 `fullyIdle` 为 `false` 且非报错或用户取消）会保持「运行中」，直到全部后台任务结束后再标为空闲并计为本轮完成；触发 `ask_question` 选项询问时标为「等待处理」并产生未读提醒，用户提交后恢复「运行中」。
 
 ### 导航页选中复制
 
@@ -243,7 +255,7 @@ tmux 的 copy/choose 等模式界面不会作为普通 Pane 输出直接发送�
 
 左下监控将 Codex 和 Agy 的 subagent 嵌套在父会话下，标注子会话来源。Codex 可额外显示昵称与角色；父会话缺失时保留独立子会话行。子会话优先沿用父会话的项目与任务归属。子会话完成只更新状态，不产生任务完成卡片或未读，父会话完成提醒保持不变。
 
-Codex 和 Agy 的 idle、Claude 的 idle 和 done 默认折叠，导航页按 `I` 展开或收起。运行中、等待处理、错误与过期会话保持可见；有活跃子会话的空闲父会话保留以显示层级。左上项目行用蓝色的 `运行中 N` 汇总新鲜来源：Codex 按主会话分组，组内任一会话 active（含等待处理）计 1；Agy 按根会话分组，组内任一会话运行中计 1；Claude 的运行中和等待处理会话分别计数。右侧任务状态列沿用相同分组，每组显示最需关注的状态（等待处理优先于错误、运行中与空闲）；状态过期时撤去活跃标识。
+Codex 和 Agy 的 idle、Claude 的 idle 和 done 默认折叠，导航页按 `I` 展开或收起。运行中、等待处理、错误与过期会话保持可见；有活跃子会话的空闲父会话保留以显示层级。左上项目行用蓝色的 `运行中 N` 汇总新鲜来源：Codex 按主会话分组，组内任一会话 active（含等待处理）计 1；Agy 按根会话分组，组内任一会话运行中或等待处理计 1；Claude 的运行中和等待处理会话分别计数。右侧任务状态列沿用相同分组，每组显示最需关注的状态（等待处理优先于错误、运行中与空闲）；状态过期时撤去活跃标识。
 
 ### 查看 Codex 会话与轮次
 

@@ -34,6 +34,7 @@ impl ClaudeState {
 #[serde(rename_all = "snake_case")]
 pub enum AntigravityState {
     Busy,
+    Waiting,
     Idle,
     Failed,
     Stopped,
@@ -43,6 +44,7 @@ impl AntigravityState {
     pub fn label(self) -> &'static str {
         match self {
             Self::Busy => "运行中",
+            Self::Waiting => "等待处理",
             Self::Idle => "空闲",
             Self::Failed => "失败",
             Self::Stopped => "已停止",
@@ -54,6 +56,7 @@ impl AntigravityState {
 pub struct CompletionNotice {
     pub claude: Option<ClaudeState>,
     pub antigravity: bool,
+    pub antigravity_waiting: bool,
     pub message: bool,
     pub project: String,
     pub task: String,
@@ -80,6 +83,8 @@ pub fn draw(frame: &mut Frame, notice: &CompletionNotice) {
         frame,
         if let Some(title) = &title {
             title
+        } else if notice.antigravity_waiting {
+            " Antigravity 等待处理 "
         } else if notice.antigravity {
             " ✓ Antigravity 本轮已完成 "
         } else if notice.message {
@@ -154,6 +159,7 @@ mod tests {
                         &CompletionNotice {
                             claude: None,
                             antigravity: false,
+                            antigravity_waiting: false,
                             message: false,
                             project: "demo".into(),
                             task: "notify".into(),
@@ -186,6 +192,31 @@ mod tests {
                 .unwrap();
             assert_eq!(terminal.backend().buffer()[(width - 2, 1)].symbol(), " ");
         }
+        let mut terminal = Terminal::new(TestBackend::new(80, 24)).unwrap();
+        terminal
+            .draw(|frame| {
+                draw(
+                    frame,
+                    &CompletionNotice {
+                        claude: None,
+                        antigravity: true,
+                        antigravity_waiting: true,
+                        message: false,
+                        project: "demo".into(),
+                        task: "ask".into(),
+                    },
+                );
+            })
+            .unwrap();
+        let buffer = terminal.backend().buffer();
+        let mut row1 = String::new();
+        let mut x = 0;
+        while x < 80 {
+            let symbol = buffer[(x, 1)].symbol();
+            row1.push_str(symbol);
+            x += Line::from(symbol).width().max(1) as u16;
+        }
+        assert!(row1.contains("Antigravity 等待处理"), "{row1}");
     }
 }
 
@@ -693,6 +724,7 @@ mod picker_tests {
             notice: CompletionNotice {
                 claude: None,
                 antigravity: false,
+                antigravity_waiting: false,
                 message: false,
                 project: "demo".into(),
                 task: name.into(),

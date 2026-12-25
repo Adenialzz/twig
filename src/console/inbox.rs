@@ -18,301 +18,6 @@ pub struct Event {
     pub task: Option<Completion>,
 }
 
-#[cfg(test)]
-mod tests {
-    #[test]
-    fn subagent_cleanup_preserves_other_notifications_and_deduplication() {
-        let temp = tempfile::tempdir().unwrap();
-        let inbox = Inbox::new(&temp.path().join("config.toml")).unwrap();
-        inbox.record(event("turn:child:done", true), false).unwrap();
-        inbox
-            .record(event("message:delivery", true), false)
-            .unwrap();
-        inbox
-            .record(event("turn:parent:done", false), false)
-            .unwrap();
-        inbox.forget_subagent("task-thread").unwrap();
-        let state = inbox.load().unwrap();
-        assert_eq!(state.unread.len(), 2);
-        assert!(state.seen.contains("turn:child:done"));
-        assert!(state.unread.iter().any(|e| e.id == "message:delivery"));
-    }
-    use super::*;
-    use crate::console::notifications::{ChatNotifications, Notifications};
-    use std::time::{Duration, Instant};
-
-    fn event(id: &str, task: bool) -> Event {
-        Event {
-            id: id.into(),
-            thread: if task {
-                "task-thread"
-            } else {
-                "controller-thread"
-            }
-            .into(),
-            task: task.then(|| Completion {
-                claude: None,
-                antigravity: false,
-                message: true,
-                project: "demo".into(),
-                path: "/work".into(),
-                task: "work".into(),
-            }),
-        }
-    }
-
-    #[test]
-    fn manual_marks_stay_silent_and_old_receipts_cannot_clear_a_new_mark() {
-        let dir = tempfile::tempdir().unwrap();
-        let config = dir.path().join("config.toml");
-        let client = Inbox::remote(&config, "client".into()).unwrap();
-        let disk = Inbox::new(&config).unwrap();
-        let task = event("example", true).task.unwrap();
-        client.mark_unread(task.clone()).unwrap();
-        let first = client.load().unwrap().unread[0].id.clone();
-        client.mark_unread(task.clone()).unwrap();
-        let mut notices = Notifications::default();
-        notices.sync(&client.load().unwrap());
-        notices.tick(Instant::now());
-        assert!(notices.current().is_none());
-        assert_eq!(notices.count("demo", None), 1);
-        assert_eq!(notices.source_count("demo", None, false), 0);
-        assert!(notices.manually_marked("demo", &task.path));
-        client.read_task("demo", &task.path).unwrap();
-        client.mark_unread(task).unwrap();
-        disk.discard(&HashSet::from([first.clone()])).unwrap();
-        let restored = disk.load().unwrap();
-        assert_eq!(restored.unread.len(), 1);
-        assert_ne!(restored.unread[0].id, first);
-    }
-
-    #[test]
-    fn offline_read_receipts_persist_and_preserve_unobserved_events() {
-        let temp = tempfile::tempdir().unwrap();
-        let config = temp.path().join("config.toml");
-        let disk = Inbox::new(&config).unwrap();
-        disk.record(event("old", true), false).unwrap();
-        disk.record(event("controller", false), false).unwrap();
-        let remote = Inbox::remote(&config, "client".into()).unwrap();
-        remote.load().unwrap();
-        disk.record(event("new", true), false).unwrap();
-        remote.read_task("demo", Path::new("/work")).unwrap();
-        drop(remote);
-        let restored = Inbox::remote(&config, "new-client".into()).unwrap();
-        let ids: HashSet<_> = restored
-            .load()
-            .unwrap()
-            .unread
-            .into_iter()
-            .map(|e| e.id)
-            .collect();
-        assert_eq!(ids, HashSet::from(["new".into(), "controller".into()]));
-        restored.read_controller().unwrap();
-        assert_eq!(disk.load().unwrap().unread[0].id, "new");
-        fs::write(&disk.path, b"broken").unwrap();
-        assert!(Inbox::remote(&config, "broken-client".into()).is_err());
-        assert!(restored.read_task("demo", Path::new("/work")).is_err());
-        assert_eq!(fs::read(&disk.path).unwrap(), b"broken");
-    }
-
-    #[test]
-    fn stable_remote_view_is_local_and_only_acknowledges_observed_events() {
-        let temp = tempfile::tempdir().unwrap();
-        let inbox = Inbox::remote(&temp.path().join("config.toml"), "client".into()).unwrap();
-        let remote = inbox.remote.as_ref().unwrap();
-        remote.cache.lock().unwrap().target = serde_json::json!({"project":"demo","path":"/work"});
-        remote.cache.lock().unwrap().connected = true;
-        remote
-            .cache
-            .lock()
-            .unwrap()
-            .state
-            .unread
-            .push(event("old", true));
-        assert_eq!(inbox.load().unwrap().unread.len(), 1);
-        // 后台拉取了新事件，但 UI 尚未看到，不能随进入任务一起清除。
-        remote
-            .cache
-            .lock()
-            .unwrap()
-            .state
-            .unread
-            .push(event("new", true));
-        inbox.read_task("demo", Path::new("/work")).unwrap();
-        assert!(inbox.viewing(serde_json::Value::Null).is_err());
-        let cache = remote.cache.lock().unwrap();
-        assert_eq!(cache.read, HashSet::from(["old".into()]));
-        assert_eq!(cache.state.unread[0].id, "new");
-        // 没有后台也能完成 UI 更新；切走保留待上报水位，不依赖一次 RPC 的时序。
-        assert!(cache.target.is_null());
-        assert!(!temp.path().join("config.toml").exists());
-    }
-
-    #[test]
-    fn controller_view_acknowledges_late_events_without_clearing_tasks() {
-        let temp = tempfile::tempdir().unwrap();
-        let inbox = Inbox::remote(&temp.path().join("config.toml"), "client".into()).unwrap();
-        let remote = inbox.remote.as_ref().unwrap();
-        remote.cache.lock().unwrap().target = serde_json::json!("controller");
-        inbox.load().unwrap();
-        inbox.read_controller().unwrap();
-        // 进入 Agent 后才拉到完成事件；只在进入时清除会漏掉它。
-        remote.cache.lock().unwrap().state.unread = vec![event("late", false), event("task", true)];
-        inbox.read_controller().unwrap();
-        assert!(remote.cache.lock().unwrap().read.is_empty());
-        inbox.load().unwrap();
-        inbox.read_controller().unwrap();
-        let cache = remote.cache.lock().unwrap();
-        assert_eq!(cache.read, HashSet::from(["late".into()]));
-        assert_eq!(cache.state.unread.len(), 1);
-        assert_eq!(cache.state.unread[0].id, "task");
-    }
-
-    #[test]
-    fn restart_preserves_unread_and_read_receipts_without_replaying_cards() {
-        let temp = tempfile::tempdir().unwrap();
-        let config = temp.path().join("config.toml");
-        fs::write(&config, "original config").unwrap();
-        let inbox = Inbox::new(&config).unwrap();
-        inbox.record(event("one", true), false).unwrap();
-        inbox.record(event("two", true), false).unwrap();
-        inbox.record(event("chat", false), false).unwrap();
-        let reopened = Inbox::new(&config).unwrap();
-        let saved = reopened.load().unwrap();
-        let mut tasks = Notifications::default();
-        tasks.restore(&saved);
-        let mut chat = ChatNotifications::persisted(reopened.clone(), &saved);
-        tasks.tick(Instant::now() + Duration::from_secs(9));
-        assert_eq!(tasks.count("demo", None), 2);
-        assert!(tasks.current().is_none());
-        assert_eq!(chat.status(Instant::now(), true), (true, false));
-        reopened.read_task("demo", Path::new("/work")).unwrap();
-        chat.set_viewing(true).unwrap();
-        // 崩溃发生在事件写入后、游标保存前，重试也不能复活已读事件。
-        reopened.record(event("one", true), false).unwrap();
-        reopened.record(event("chat", false), false).unwrap();
-        assert!(
-            Inbox::new(&config)
-                .unwrap()
-                .load()
-                .unwrap()
-                .unread
-                .is_empty()
-        );
-        assert_eq!(fs::read_to_string(config).unwrap(), "original config");
-        assert!(temp.path().join("notifications.json").is_file());
-    }
-
-    #[test]
-    fn saved_delivery_baseline_catches_offline_messages_only_once() {
-        use crate::agent::{Binding, Delivery, State as AgentState};
-        let temp = tempfile::tempdir().unwrap();
-        let inbox = Inbox::new(&temp.path().join("config.toml")).unwrap();
-        let mut agent = AgentState::default();
-        agent.bindings.insert(
-            "controller".into(),
-            Binding {
-                thread: "controller-thread".into(),
-                cwd: "/work".into(),
-                project: None,
-                task: None,
-                stopped: false,
-            },
-        );
-        let mut deliveries = Deliveries::default();
-        assert!(deliveries.observe(&agent, |_, _| unreachable!()).is_empty());
-        let watched = BTreeMap::from([(
-            "task-thread".into(),
-            (
-                PathBuf::from("/work"),
-                Some(Turn {
-                    id: "running".into(),
-                    status: "inProgress".into(),
-                }),
-            ),
-        )]);
-        inbox.checkpoint(&deliveries, &watched).unwrap();
-        agent.messages.push(Delivery {
-            id: "offline".into(),
-            thread: "controller-thread".into(),
-            text: "不应保存正文".into(),
-            source: None,
-            status: "sent".into(),
-            turn: None,
-            error: None,
-        });
-        let mut restored = inbox.load().unwrap();
-        assert_eq!(
-            restored.watched["task-thread"].1.as_ref().unwrap().status,
-            "inProgress"
-        );
-        assert!(
-            restored
-                .deliveries
-                .observe(&agent, |_, id| inbox.record(event(id, false), false))
-                .is_empty()
-        );
-        inbox
-            .checkpoint(&restored.deliveries, &restored.watched)
-            .unwrap();
-        let mut again = inbox.load().unwrap();
-        assert_eq!(again.unread.len(), 1);
-        assert!(
-            again
-                .deliveries
-                .observe(&agent, |_, _| unreachable!())
-                .is_empty()
-        );
-        assert!(
-            !fs::read_to_string(&inbox.path)
-                .unwrap()
-                .contains("不应保存正文")
-        );
-    }
-
-    #[test]
-    fn separate_writers_merge_events_and_read_receipts() {
-        let temp = tempfile::tempdir().unwrap();
-        let inbox = Inbox::new(&temp.path().join("config.toml")).unwrap();
-        let workers: Vec<_> = (0..2)
-            .map(|writer| {
-                let inbox = inbox.clone();
-                std::thread::spawn(move || {
-                    for n in 0..10 {
-                        inbox
-                            .record(event(&format!("{writer}:{n}"), writer == 0), false)
-                            .unwrap();
-                    }
-                })
-            })
-            .collect();
-        for worker in workers {
-            worker.join().unwrap();
-        }
-        assert_eq!(inbox.load().unwrap().unread.len(), 20);
-        let other = inbox.clone();
-        inbox.read_task("demo", Path::new("/work")).unwrap();
-        other.record(event("new", false), false).unwrap();
-        assert_eq!(inbox.load().unwrap().unread.len(), 11);
-    }
-
-    #[test]
-    fn silent_events_and_configuration_isolation_and_corruption() {
-        let temp = tempfile::tempdir().unwrap();
-        let inbox = Inbox::new(&temp.path().join("config.toml")).unwrap();
-        let other = Inbox::new(&temp.path().join("dev.toml")).unwrap();
-        inbox.record(event("viewed", true), true).unwrap();
-        inbox.record(event("viewed", true), false).unwrap();
-        assert!(inbox.load().unwrap().unread.is_empty());
-        other.record(event("separate", true), false).unwrap();
-        assert!(inbox.load().unwrap().unread.is_empty());
-        assert_eq!(other.load().unwrap().unread.len(), 1);
-        fs::write(&inbox.path, "broken").unwrap();
-        assert!(inbox.record(event("new", true), false).is_err());
-        assert_eq!(fs::read_to_string(&inbox.path).unwrap(), "broken");
-    }
-}
-
 #[derive(Clone, Default, Serialize, Deserialize)]
 pub struct State {
     pub unread: Vec<Event>,
@@ -611,5 +316,301 @@ impl Inbox {
                 .unread
                 .retain(|event| event.thread != thread || !event.id.starts_with("turn:"));
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn subagent_cleanup_preserves_other_notifications_and_deduplication() {
+        let temp = tempfile::tempdir().unwrap();
+        let inbox = Inbox::new(&temp.path().join("config.toml")).unwrap();
+        inbox.record(event("turn:child:done", true), false).unwrap();
+        inbox
+            .record(event("message:delivery", true), false)
+            .unwrap();
+        inbox
+            .record(event("turn:parent:done", false), false)
+            .unwrap();
+        inbox.forget_subagent("task-thread").unwrap();
+        let state = inbox.load().unwrap();
+        assert_eq!(state.unread.len(), 2);
+        assert!(state.seen.contains("turn:child:done"));
+        assert!(state.unread.iter().any(|e| e.id == "message:delivery"));
+    }
+    use super::*;
+    use crate::console::notifications::{ChatNotifications, Notifications};
+    use std::time::{Duration, Instant};
+
+    fn event(id: &str, task: bool) -> Event {
+        Event {
+            id: id.into(),
+            thread: if task {
+                "task-thread"
+            } else {
+                "controller-thread"
+            }
+            .into(),
+            task: task.then(|| Completion {
+                claude: None,
+                antigravity: false,
+                antigravity_waiting: false,
+                message: true,
+                project: "demo".into(),
+                path: "/work".into(),
+                task: "work".into(),
+            }),
+        }
+    }
+
+    #[test]
+    fn manual_marks_stay_silent_and_old_receipts_cannot_clear_a_new_mark() {
+        let dir = tempfile::tempdir().unwrap();
+        let config = dir.path().join("config.toml");
+        let client = Inbox::remote(&config, "client".into()).unwrap();
+        let disk = Inbox::new(&config).unwrap();
+        let task = event("example", true).task.unwrap();
+        client.mark_unread(task.clone()).unwrap();
+        let first = client.load().unwrap().unread[0].id.clone();
+        client.mark_unread(task.clone()).unwrap();
+        let mut notices = Notifications::default();
+        notices.sync(&client.load().unwrap());
+        notices.tick(Instant::now());
+        assert!(notices.current().is_none());
+        assert_eq!(notices.count("demo", None), 1);
+        assert_eq!(notices.source_count("demo", None, false), 0);
+        assert!(notices.manually_marked("demo", &task.path));
+        client.read_task("demo", &task.path).unwrap();
+        client.mark_unread(task).unwrap();
+        disk.discard(&HashSet::from([first.clone()])).unwrap();
+        let restored = disk.load().unwrap();
+        assert_eq!(restored.unread.len(), 1);
+        assert_ne!(restored.unread[0].id, first);
+    }
+
+    #[test]
+    fn offline_read_receipts_persist_and_preserve_unobserved_events() {
+        let temp = tempfile::tempdir().unwrap();
+        let config = temp.path().join("config.toml");
+        let disk = Inbox::new(&config).unwrap();
+        disk.record(event("old", true), false).unwrap();
+        disk.record(event("controller", false), false).unwrap();
+        let remote = Inbox::remote(&config, "client".into()).unwrap();
+        remote.load().unwrap();
+        disk.record(event("new", true), false).unwrap();
+        remote.read_task("demo", Path::new("/work")).unwrap();
+        drop(remote);
+        let restored = Inbox::remote(&config, "new-client".into()).unwrap();
+        let ids: HashSet<_> = restored
+            .load()
+            .unwrap()
+            .unread
+            .into_iter()
+            .map(|e| e.id)
+            .collect();
+        assert_eq!(ids, HashSet::from(["new".into(), "controller".into()]));
+        restored.read_controller().unwrap();
+        assert_eq!(disk.load().unwrap().unread[0].id, "new");
+        fs::write(&disk.path, b"broken").unwrap();
+        assert!(Inbox::remote(&config, "broken-client".into()).is_err());
+        assert!(restored.read_task("demo", Path::new("/work")).is_err());
+        assert_eq!(fs::read(&disk.path).unwrap(), b"broken");
+    }
+
+    #[test]
+    fn stable_remote_view_is_local_and_only_acknowledges_observed_events() {
+        let temp = tempfile::tempdir().unwrap();
+        let inbox = Inbox::remote(&temp.path().join("config.toml"), "client".into()).unwrap();
+        let remote = inbox.remote.as_ref().unwrap();
+        remote.cache.lock().unwrap().target = serde_json::json!({"project":"demo","path":"/work"});
+        remote.cache.lock().unwrap().connected = true;
+        remote
+            .cache
+            .lock()
+            .unwrap()
+            .state
+            .unread
+            .push(event("old", true));
+        assert_eq!(inbox.load().unwrap().unread.len(), 1);
+        // 后台拉取了新事件，但 UI 尚未看到，不能随进入任务一起清除。
+        remote
+            .cache
+            .lock()
+            .unwrap()
+            .state
+            .unread
+            .push(event("new", true));
+        inbox.read_task("demo", Path::new("/work")).unwrap();
+        assert!(inbox.viewing(serde_json::Value::Null).is_err());
+        let cache = remote.cache.lock().unwrap();
+        assert_eq!(cache.read, HashSet::from(["old".into()]));
+        assert_eq!(cache.state.unread[0].id, "new");
+        // 没有后台也能完成 UI 更新；切走保留待上报水位，不依赖一次 RPC 的时序。
+        assert!(cache.target.is_null());
+        assert!(!temp.path().join("config.toml").exists());
+    }
+
+    #[test]
+    fn controller_view_acknowledges_late_events_without_clearing_tasks() {
+        let temp = tempfile::tempdir().unwrap();
+        let inbox = Inbox::remote(&temp.path().join("config.toml"), "client".into()).unwrap();
+        let remote = inbox.remote.as_ref().unwrap();
+        remote.cache.lock().unwrap().target = serde_json::json!("controller");
+        inbox.load().unwrap();
+        inbox.read_controller().unwrap();
+        // 进入 Agent 后才拉到完成事件；只在进入时清除会漏掉它。
+        remote.cache.lock().unwrap().state.unread = vec![event("late", false), event("task", true)];
+        inbox.read_controller().unwrap();
+        assert!(remote.cache.lock().unwrap().read.is_empty());
+        inbox.load().unwrap();
+        inbox.read_controller().unwrap();
+        let cache = remote.cache.lock().unwrap();
+        assert_eq!(cache.read, HashSet::from(["late".into()]));
+        assert_eq!(cache.state.unread.len(), 1);
+        assert_eq!(cache.state.unread[0].id, "task");
+    }
+
+    #[test]
+    fn restart_preserves_unread_and_read_receipts_without_replaying_cards() {
+        let temp = tempfile::tempdir().unwrap();
+        let config = temp.path().join("config.toml");
+        fs::write(&config, "original config").unwrap();
+        let inbox = Inbox::new(&config).unwrap();
+        inbox.record(event("one", true), false).unwrap();
+        inbox.record(event("two", true), false).unwrap();
+        inbox.record(event("chat", false), false).unwrap();
+        let reopened = Inbox::new(&config).unwrap();
+        let saved = reopened.load().unwrap();
+        let mut tasks = Notifications::default();
+        tasks.restore(&saved);
+        let mut chat = ChatNotifications::persisted(reopened.clone(), &saved);
+        tasks.tick(Instant::now() + Duration::from_secs(9));
+        assert_eq!(tasks.count("demo", None), 2);
+        assert!(tasks.current().is_none());
+        assert_eq!(chat.status(Instant::now(), true), (true, false));
+        reopened.read_task("demo", Path::new("/work")).unwrap();
+        chat.set_viewing(true).unwrap();
+        // 崩溃发生在事件写入后、游标保存前，重试也不能复活已读事件。
+        reopened.record(event("one", true), false).unwrap();
+        reopened.record(event("chat", false), false).unwrap();
+        assert!(
+            Inbox::new(&config)
+                .unwrap()
+                .load()
+                .unwrap()
+                .unread
+                .is_empty()
+        );
+        assert_eq!(fs::read_to_string(config).unwrap(), "original config");
+        assert!(temp.path().join("notifications.json").is_file());
+    }
+
+    #[test]
+    fn saved_delivery_baseline_catches_offline_messages_only_once() {
+        use crate::agent::{Binding, Delivery, State as AgentState};
+        let temp = tempfile::tempdir().unwrap();
+        let inbox = Inbox::new(&temp.path().join("config.toml")).unwrap();
+        let mut agent = AgentState::default();
+        agent.bindings.insert(
+            "controller".into(),
+            Binding {
+                thread: "controller-thread".into(),
+                cwd: "/work".into(),
+                project: None,
+                task: None,
+                stopped: false,
+            },
+        );
+        let mut deliveries = Deliveries::default();
+        assert!(deliveries.observe(&agent, |_, _| unreachable!()).is_empty());
+        let watched = BTreeMap::from([(
+            "task-thread".into(),
+            (
+                PathBuf::from("/work"),
+                Some(Turn {
+                    id: "running".into(),
+                    status: "inProgress".into(),
+                }),
+            ),
+        )]);
+        inbox.checkpoint(&deliveries, &watched).unwrap();
+        agent.messages.push(Delivery {
+            id: "offline".into(),
+            thread: "controller-thread".into(),
+            text: "不应保存正文".into(),
+            source: None,
+            status: "sent".into(),
+            turn: None,
+            error: None,
+        });
+        let mut restored = inbox.load().unwrap();
+        assert_eq!(
+            restored.watched["task-thread"].1.as_ref().unwrap().status,
+            "inProgress"
+        );
+        assert!(
+            restored
+                .deliveries
+                .observe(&agent, |_, id| inbox.record(event(id, false), false))
+                .is_empty()
+        );
+        inbox
+            .checkpoint(&restored.deliveries, &restored.watched)
+            .unwrap();
+        let mut again = inbox.load().unwrap();
+        assert_eq!(again.unread.len(), 1);
+        assert!(
+            again
+                .deliveries
+                .observe(&agent, |_, _| unreachable!())
+                .is_empty()
+        );
+        assert!(
+            !fs::read_to_string(&inbox.path)
+                .unwrap()
+                .contains("不应保存正文")
+        );
+    }
+
+    #[test]
+    fn separate_writers_merge_events_and_read_receipts() {
+        let temp = tempfile::tempdir().unwrap();
+        let inbox = Inbox::new(&temp.path().join("config.toml")).unwrap();
+        let workers: Vec<_> = (0..2)
+            .map(|writer| {
+                let inbox = inbox.clone();
+                std::thread::spawn(move || {
+                    for n in 0..10 {
+                        inbox
+                            .record(event(&format!("{writer}:{n}"), writer == 0), false)
+                            .unwrap();
+                    }
+                })
+            })
+            .collect();
+        for worker in workers {
+            worker.join().unwrap();
+        }
+        assert_eq!(inbox.load().unwrap().unread.len(), 20);
+        let other = inbox.clone();
+        inbox.read_task("demo", Path::new("/work")).unwrap();
+        other.record(event("new", false), false).unwrap();
+        assert_eq!(inbox.load().unwrap().unread.len(), 11);
+    }
+
+    #[test]
+    fn silent_events_and_configuration_isolation_and_corruption() {
+        let temp = tempfile::tempdir().unwrap();
+        let inbox = Inbox::new(&temp.path().join("config.toml")).unwrap();
+        let other = Inbox::new(&temp.path().join("dev.toml")).unwrap();
+        inbox.record(event("viewed", true), true).unwrap();
+        inbox.record(event("viewed", true), false).unwrap();
+        assert!(inbox.load().unwrap().unread.is_empty());
+        other.record(event("separate", true), false).unwrap();
+        assert!(inbox.load().unwrap().unread.is_empty());
+        assert_eq!(other.load().unwrap().unread.len(), 1);
+        fs::write(&inbox.path, "broken").unwrap();
+        assert!(inbox.record(event("new", true), false).is_err());
+        assert_eq!(fs::read_to_string(&inbox.path).unwrap(), "broken");
     }
 }

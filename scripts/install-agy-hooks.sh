@@ -30,9 +30,12 @@ if os.path.exists(hooks_path):
 
 command = f"{shlex.quote(twig_bin)} agy-hook"
 handler = [{"type": "command", "command": command, "timeout": 5}]
+ask_question_handler = [{"matcher": "ask_question", "hooks": handler}]
 data["twig-status"] = {
     "SessionStart": handler,
     "PreInvocation": handler,
+    "PreToolUse": ask_question_handler,
+    "PostToolUse": ask_question_handler,
     "Stop": handler,
 }
 
