@@ -45,6 +45,7 @@ src-tauri/gen/
 /evals/
 /.venv/
 /.agentic.wiki/
+/.twig/
 
 # Bundled skill examples are program resources.
 !/.agents/skills/**/assets/

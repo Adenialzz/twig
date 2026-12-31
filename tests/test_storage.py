@@ -5,6 +5,8 @@ from http.client import HTTPConnection
 from http.server import ThreadingHTTPServer
 import os
 from pathlib import Path
+import subprocess
+import sys
 from tempfile import TemporaryDirectory
 from threading import Thread
 from unittest import TestCase
@@ -28,6 +30,20 @@ class StorageTests(TestCase):
         os.environ.pop(storage.ENV, None)
         stack.enter_context(patch.multiple(storage, DEFAULT=self.home, CONFIG=self.base / "settings/config.json",
                                            PROJECT=self.program))
+
+    def test_fresh_home_uses_twig_wiki(self):
+        path = subprocess.check_output(
+            [sys.executable, "-m", "backend.storage", "path"],
+            cwd=Path(__file__).resolve().parents[1],
+            env=dict(os.environ, HOME=str(self.base)), text=True,
+        )
+        self.assertEqual(Path(path.strip()), self.base / ".twig/wiki")
+
+    def test_changing_default_keeps_existing_selection(self):
+        previous = self.base / ".agentic.wiki"
+        storage.switch(previous, "new", self.home)
+        self.assertEqual(storage.prepare(), previous)
+        self.assertFalse(self.home.exists())
 
     def test_new_non_git_library_can_write_and_lint(self):
         root = storage.prepare()

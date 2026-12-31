@@ -62,7 +62,7 @@ open src-tauri/target/twig.app
 
 ## 数据与备份
 
-Web 和桌面端默认共用 `~/.agentic.wiki`。程序和个人数据分开存放，使用知识库无需配置 Git。
+Web 和桌面端默认共用 `~/.twig/wiki`。程序和个人数据分开存放，使用知识库无需配置 Git。
 
 | 目录 | 保存的内容 |
 | --- | --- |

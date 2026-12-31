@@ -16,7 +16,7 @@ from backend.file_writes import write_files
 PROJECT = Path(__file__).resolve().parents[1]
 TREES = ("source", "wiki", "journal")
 SUITE = Path("evals/query-regression.json")
-DEFAULT = Path.home() / ".agentic.wiki"
+DEFAULT = Path.home() / ".twig" / "wiki"
 CONFIG = Path.home() / ".config/agentic-wiki/storage.json"
 ENV = "AGENTIC_WIKI_HOME"
 
