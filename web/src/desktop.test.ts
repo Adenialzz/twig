@@ -16,7 +16,10 @@ it('leaves Web navigation and independent browser tabs unchanged',()=>{
   restoreDesktop();
   expect(location.pathname).toBe('/');
   expect(tabStorage()).toBe(sessionStorage);
-  expect(bindDesktop(new Map(),vi.fn())).toBeUndefined();
+  const refresh=vi.fn();
+  expect(bindDesktop(new Map(),vi.fn(),refresh)).toBeUndefined();
+  window.dispatchEvent(new Event('wiki-desktop-refresh'));
+  expect(refresh).not.toHaveBeenCalled();
   expect(window.wikiQuitState).toBeUndefined();
 });
 
@@ -38,7 +41,8 @@ it('protects background edits and unsent drafts and releases the search listener
   window.wikiDesktop=true;
   const drafts=new Map<string,{text:string}>();
   const search=vi.fn();
-  const release=bindDesktop(drafts,search)!;
+  const refresh=vi.fn();
+  const release=bindDesktop(drafts,search,refresh)!;
   expect(window.wikiQuitState?.()).toBe('ready');
   drafts.set('a',{text:'unsent'});
   expect(window.wikiQuitState?.()).toBe('draft');
@@ -46,7 +50,10 @@ it('protects background edits and unsent drafts and releases the search listener
   expect(window.wikiQuitState?.()).toBe('dirty');
   editor.unmount();
   window.dispatchEvent(new Event('wiki-desktop-search'));
+  window.dispatchEvent(new Event('wiki-desktop-refresh'));
   release();
+  window.dispatchEvent(new Event('wiki-desktop-refresh'));
+  expect(refresh).toHaveBeenCalledTimes(1);
   window.dispatchEvent(new Event('wiki-desktop-search'));
   expect(search).toHaveBeenCalledTimes(1);
   expect(window.wikiQuitState).toBeUndefined();

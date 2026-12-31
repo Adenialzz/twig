@@ -85,7 +85,6 @@ export function App({initial}:{initial?:LibraryData}={}) {
     if(workspace)store.set('new:',{text:'',workspace});
     return store;
   });
-  useEffect(()=>bindDesktop(drafts,()=>setPalette(true)),[drafts]);
   useEffect(()=>{
     function ask(event:Event){
       const {key,quote}=(event as CustomEvent<{key:string;quote:string}>).detail;
@@ -104,6 +103,9 @@ export function App({initial}:{initial?:LibraryData}={}) {
     const data=await api<LibraryData>('/api/library',undefined,signal);
     if(!signal?.aborted){setLibrary(buildLibrary(data));setLibraryVersion(v=>v+1);setError('');}
   },[]);
+  useEffect(()=>bindDesktop(drafts,()=>setPalette(true),()=>{
+    void refresh().catch(error=>window.alert('刷新知识库失败：'+errorMessage(error)));
+  }),[drafts,refresh]);
   useEffect(()=>{
     if(initial)return;
     const abort=new AbortController();void refresh(abort.signal).catch(error=>{if(!isAbort(error))setError(errorMessage(error));});

@@ -39,7 +39,7 @@ export function restoreDesktop(){
   history.replaceState(null,'',lastRoute(section));
 }
 
-export function bindDesktop(drafts:Map<string,Draft>,search:()=>void){
+export function bindDesktop(drafts:Map<string,Draft>,search:()=>void,refresh:()=>void){
   if(!window.wikiDesktop)return;
   window.wikiQuitState=()=>{
     window.dispatchEvent(new Event('wiki-save-position'));
@@ -52,8 +52,10 @@ export function bindDesktop(drafts:Map<string,Draft>,search:()=>void){
     return 'ready';
   };
   window.addEventListener('wiki-desktop-search',search);
+  window.addEventListener('wiki-desktop-refresh',refresh);
   return ()=>{
     delete window.wikiQuitState;
     window.removeEventListener('wiki-desktop-search',search);
+    window.removeEventListener('wiki-desktop-refresh',refresh);
   };
 }

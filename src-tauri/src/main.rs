@@ -182,13 +182,19 @@ fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
                 None::<&str>,
             )?,
             &PredefinedMenuItem::separator(app)?,
+            &MenuItem::with_id(app, "refresh-library", "刷新知识库", true, Some("Cmd+R"))?,
             &MenuItem::with_id(app, "open", "打开知识库…", selectable, None::<&str>)?,
             &MenuItem::with_id(app, "new", "新建知识库…", selectable, None::<&str>)?,
             &MenuItem::with_id(app, "copy", "复制知识库并切换…", selectable, None::<&str>)?,
         ],
     )?;
     app.menu().unwrap().insert(&libraries, 1)?;
-    app.on_menu_event(move |_, event| match event.id.as_ref() {
+    app.on_menu_event(move |app, event| match event.id.as_ref() {
+        "refresh-library" => {
+            if let Some(window) = app.get_webview_window("main") {
+                let _ = window.eval("window.dispatchEvent(new Event('wiki-desktop-refresh'))");
+            }
+        }
         "reveal-library" => {
             let _ = Command::new("/usr/bin/open").arg(&current).spawn();
         }

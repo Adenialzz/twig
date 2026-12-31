@@ -45,6 +45,24 @@ beforeEach(()=>{
   vi.stubGlobal('fetch',fetchMock);
 });
 afterEach(()=>{cleanup();vi.unstubAllGlobals();});
+it('refreshes the desktop library and open card in place without losing the draft',async()=>{
+  vi.stubGlobal('wikiDesktop',true);
+  history.replaceState(null,'','/doc/abc123');
+  render(<App/>);
+  await screen.findByText('笔记卡片正文');
+  const dialog=await openCreateDialog();
+  await userEvent.click(dialog.getByRole('tab',{name:'记一篇笔记'}));
+  const body=await dialog.findByRole('textbox',{name:'正文'});
+  await userEvent.type(body,'草稿');
+  const original=fetchMock.getMockImplementation() as typeof fetch;
+  fetchMock.mockImplementation((url:string,options?:RequestInit)=>url==='/wiki/cards/abc123-test.md'
+    ?Promise.resolve(new Response('更新后的卡片')):original(url,options));
+  window.dispatchEvent(new Event('wiki-desktop-refresh'));
+  await screen.findByText('更新后的卡片');
+  expect(fetchMock.mock.calls.filter(([url])=>url==='/api/library')).toHaveLength(2);
+  expect(location.pathname).toBe('/doc/abc123');
+  expect(screen.getByRole('textbox',{name:'正文'})).toHaveProperty('value','草稿');
+});
 it('switches between a note and a link in the same dialog without leaving the notes list',async()=>{
   history.replaceState(null,'','/library');
   render(<App/>);
