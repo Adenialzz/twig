@@ -1,0 +1,4 @@
+interface:
+  display_name: "语音生成：Qwen3 与豆包"
+  short_description: "本地 Qwen3-TTS 或豆包 API 中文配音、试听与字幕对齐"
+  default_prompt: "使用 $speech-generation，为这段中文讲稿生成配音，沿用已选模型和音色，并检查语速与字幕对齐。"

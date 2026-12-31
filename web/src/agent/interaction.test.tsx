@@ -1,0 +1,70 @@
+import {afterEach,expect,it,vi} from 'vitest';
+import {cleanup,fireEvent,render,screen,waitFor} from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import {Messages} from './Messages';
+import {RequestCard} from './Requests';
+import {command,library} from '../testFixtures';
+import type {AgentRequest,Turn} from '../types';
+afterEach(()=>{cleanup();vi.unstubAllGlobals();});
+it('streamed text updates preserve tool expansion and earlier messages',async()=>{
+  const turns:Turn[]=[{id:'turn',status:'inProgress',items:[{id:'user',type:'userMessage',content:[{type:'text',text:'用户问题'}]},command,{id:'reply',type:'agentMessage',text:'开头'}]}];
+  const view=render(<Messages turns={turns} library={library}/>);
+  await userEvent.click(screen.getByText('执行命令'));
+  const details=view.container.querySelector('details')!;
+  expect(details.open).toBe(true);
+  view.rerender(<Messages turns={[{...turns[0],items:[...turns[0].items.slice(0,2),{id:'reply',type:'agentMessage',text:'开头，继续回答'}]}]} library={library}/>);
+  expect(view.container.querySelector('details')).toBe(details);
+  expect(details.open).toBe(true);
+  expect(screen.getByText('用户问题')).toBeTruthy();
+  expect(screen.getByText('开头，继续回答')).toBeTruthy();
+});
+it('an approval question keeps typed input across updates and sends only the explicit answer',async()=>{
+  const fetch=vi.fn().mockResolvedValue(new Response('{"ok":true}'));vi.stubGlobal('fetch',fetch);
+  const request:AgentRequest={id:7,method:'item/tool/requestUserInput',params:{threadId:'thread',questions:[{id:'scope',question:'核验范围？',options:[{label:'仅这篇'}]}]}};
+  const view=render(<RequestCard request={request} items={[]}/>);
+  await userEvent.type(screen.getByRole('textbox',{name:'核验范围？'}),'指定两篇');
+  view.rerender(<RequestCard request={structuredClone(request)} items={[command]}/>);
+  expect((screen.getByRole('textbox',{name:'核验范围？'}) as HTMLInputElement).value).toBe('指定两篇');
+  expect(fetch).not.toHaveBeenCalled();
+  await userEvent.click(screen.getByRole('button',{name:'提交回答'}));
+  await waitFor(()=>expect(fetch).toHaveBeenCalledTimes(1));
+  expect(JSON.parse(fetch.mock.calls[0][1].body)).toEqual({request_id:7,answers:{scope:'指定两篇'}});
+});
+it('rejects an MCP form even if its unfinished JSON is invalid',async()=>{
+  const fetch=vi.fn().mockResolvedValue(new Response('{"ok":true}'));vi.stubGlobal('fetch',fetch);
+  const request:AgentRequest={id:8,method:'mcpServer/elicitation/request',params:{threadId:'thread',message:'需要补充信息',requestedSchema:{type:'object'}}};
+  render(<RequestCard request={request} items={[]}/>);
+  fireEvent.change(screen.getByRole('textbox'),{target:{value:'{unfinished'}});
+  await userEvent.click(screen.getByRole('button',{name:'拒绝'}));
+  expect(JSON.parse(fetch.mock.calls[0][1].body)).toEqual({request_id:8,decision:'decline'});
+});
+it('shows only supported rejection choice and never grants on render',async()=>{
+  const fetch=vi.fn().mockResolvedValue(new Response('{"ok":true}'));vi.stubGlobal('fetch',fetch);
+  const request:AgentRequest={id:9,method:'item/commandExecution/requestApproval',params:{threadId:'thread',command:'a command',availableDecisions:['accept','cancel']}};
+  render(<RequestCard request={request} items={[]}/>);
+  expect(fetch).not.toHaveBeenCalled();
+  await userEvent.click(screen.getByRole('button',{name:'拒绝并停止'}));
+  expect(JSON.parse(fetch.mock.calls[0][1].body)).toEqual({request_id:9,decision:'cancel'});
+});
+it('groups consecutive tool calls and preserves group expansion while streaming',async()=>{
+  const second={id:'cmd-2',type:'fileChange' as const,changes:[{path:'a.md',diff:'+hi'}],status:'completed'};
+  const turns:Turn[]=[{id:'turn',status:'inProgress',items:[command,second,{id:'reply',type:'agentMessage',text:'处理中'}]}];
+  const view=render(<Messages turns={turns} library={library}/>);
+  const group=view.container.querySelector('.agent-tool-group') as HTMLDetailsElement;
+  expect(group).toBeTruthy();
+  expect(group.textContent).toContain('已完成 2 个步骤');
+  await userEvent.click(group.querySelector('summary')!);
+  expect(group.open).toBe(true);
+  view.rerender(<Messages turns={[{...turns[0],items:[command,second,{id:'reply',type:'agentMessage',text:'处理中，即将完成'}]}]} library={library}/>);
+  expect(view.container.querySelector('.agent-tool-group')).toBe(group);
+  expect(group.open).toBe(true);
+});
+it('copies assistant message markdown and announces copy status',async()=>{
+  const writeText=vi.fn().mockResolvedValue(undefined);
+  Object.defineProperty(navigator,'clipboard',{value:{writeText},configurable:true});
+  const turns:Turn[]=[{id:'turn',status:'completed',items:[{id:'reply',type:'agentMessage',text:'**重点结论**'}]}];
+  render(<Messages agent="Codex" turns={turns} library={library}/>);
+  await userEvent.click(screen.getByRole('button',{name:'复制Codex回复'}));
+  expect(writeText).toHaveBeenCalledWith('**重点结论**');
+  expect(await screen.findByRole('status')).toHaveProperty('textContent',expect.stringContaining('已复制'));
+});

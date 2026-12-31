@@ -1,0 +1,59 @@
+import {storageKey as scopedKey} from './libraryScope';
+import {parseRoute,hasPendingEdits} from './route';
+import type {Draft} from './types';
+
+declare global {
+  interface Window {
+    wikiDesktop?:boolean;
+    wikiQuitState?:()=> 'ready'|'dirty'|'draft';
+  }
+}
+
+// The app has one persistent window. Browser tabs must retain independent state.
+export const tabStorage=()=>window.wikiDesktop?localStorage:sessionStorage;
+type Section='wiki'|'agent';
+const routeKey=(section:Section)=>scopedKey('wiki.desktop.'+section);
+
+export function lastRoute(section:Section){
+  const fallback=section==='agent'?'/agent':'/';
+  if(!window.wikiDesktop)return fallback;
+  const path=localStorage.getItem(routeKey(section));
+  if(!path)return fallback;
+  try{
+    const route=parseRoute(path);
+    if(!route||(route.page==='agent')!==(section==='agent'))return fallback;
+    if(route.mode==='new'||['note-new','source-edit'].includes(route.page||''))return fallback;
+    return path;
+  }catch{return fallback;}
+}
+
+export function rememberRoute(section:Section,path:string){
+  if(!window.wikiDesktop)return;
+  localStorage.setItem(scopedKey('wiki.desktop.active'),section);
+  localStorage.setItem(routeKey(section),path);
+}
+
+export function restoreDesktop(){
+  if(!window.wikiDesktop||location.pathname!=='/'||location.search||location.hash)return;
+  const section=localStorage.getItem(scopedKey('wiki.desktop.active'))==='agent'?'agent':'wiki';
+  history.replaceState(null,'',lastRoute(section));
+}
+
+export function bindDesktop(drafts:Map<string,Draft>,search:()=>void){
+  if(!window.wikiDesktop)return;
+  window.wikiQuitState=()=>{
+    window.dispatchEvent(new Event('wiki-save-position'));
+    if(hasPendingEdits())return 'dirty';
+    for(const draft of drafts.values()){
+      if(draft.pending?.status==='sending')return 'dirty';
+      if(draft.text.trim()||draft.reviews?.length)return 'draft';
+    }
+    if([...document.querySelectorAll<HTMLTextAreaElement>('.annotation-compose textarea')].some(el=>el.value.trim()))return 'draft';
+    return 'ready';
+  };
+  window.addEventListener('wiki-desktop-search',search);
+  return ()=>{
+    delete window.wikiQuitState;
+    window.removeEventListener('wiki-desktop-search',search);
+  };
+}

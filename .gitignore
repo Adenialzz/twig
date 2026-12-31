@@ -1,0 +1,54 @@
+
+*assets/
+
+*.png
+!web/public/apple-touch-icon.png
+*.jpg
+*.jpeg
+
+.DS_Store
+
+
+__pycache__/
+*.egg-info/
+
+# 本地 Web 会话索引（对话正文由 Codex 保存）
+.agent-wiki/
+
+# React / Vite
+web/node_modules/
+web/dist/
+web/test-results/
+web/playwright-report/
+
+
+.env
+
+outputs/
+models/
+
+# 本地视觉试作、截图与对比报告
+/artifacts/
+
+# 批注原子写入的临时文件
+/wiki/.annotations.json.tmp
+
+# macOS desktop
+src-tauri/target/
+src-tauri/gen/
+!src-tauri/icons/icon.png
+
+# Personal libraries and local environments stay out of the program repository.
+/source/
+/wiki/
+/journal/
+/evals/
+/.venv/
+/.agentic.wiki/
+
+# Bundled skill examples are program resources.
+!/.agents/skills/**/assets/
+!/.agents/skills/**/assets/**
+
+# Keep the optional personal fetcher outside the application history.
+/.agents/skills/zhihu/

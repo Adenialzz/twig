@@ -1,0 +1,31 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "agentic-wiki"
+version = "0.1.0"
+requires-python = ">=3.10"
+dependencies = [
+    "jieba>=0.42.1",
+    "PyYAML>=6.0.2",
+    "markdown-it-py>=4.2.0",
+    "python-dotenv>=1.2.4",
+    "beautifulsoup4>=4.15.0",
+    "markdownify>=1.2.3",
+]
+
+[project.scripts]
+fetch-arxiv = "cli.fetch_arxiv:main"
+zhihu-html-to-markdown = "cli.zhihu_html_to_markdown:main"
+get-doc = "cli.get_doc:main"
+
+[tool.setuptools]
+packages = ["cli", "backend", "backend.workbench"]
+
+[[tool.uv.index]]
+name = "pypi"
+url = "https://pypi.org/simple"
+
+[tool.setuptools.package-data]
+backend = ["dsh_models.mjs"]

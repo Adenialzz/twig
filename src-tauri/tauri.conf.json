@@ -1,0 +1,7 @@
+{
+  "productName": "Agentic Wiki",
+  "version": "0.1.0",
+  "identifier": "local.agentic-wiki.desktop",
+  "app": { "windows": [], "security": { "capabilities": [] } },
+  "bundle": { "active": false, "icon": ["icons/icon.png"] }
+}

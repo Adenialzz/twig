@@ -1,0 +1,4 @@
+interface:
+  display_name: "动画与视频制作"
+  short_description: "融合分镜、Remotion 工程实践和特效工具箱，制作带配音字幕的完整视频"
+  default_prompt: "使用 $motion-video，把我的内容组织成清晰的分镜，选择合适实现，完成动画、配音字幕对齐与视频交付。"
