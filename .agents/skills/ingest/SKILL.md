@@ -42,7 +42,7 @@ description: 把新增笔记、专题文章、项目文档或外部 URL 登记�
 
 笔记只保存用户自己写的想法、理解和总结；他人内容由用户自行总结成笔记，不直接以摘录收录为笔记。长短不分类型，允许没有主题，不要求扩写简短记录。
 
-用户直接给出正文并要求“记一篇笔记”或“记一个想法”时，优先调用 `uv run python -m backend.notes --content '<正文>'`，可选 `--title`，用 `--summary` 提供主要观点总结（可含分点）。多行文本及引号必须正确 shell 转义，也可用 Python 调用 `create_note(root, payload)`。此入口已创建原文、最小卡片、索引、完成基线与日志，不重复登记；原文格式见 README“记录笔记”。原文保存用户提供的内容，不调用模型扩写。
+用户直接给出正文并要求“记一篇笔记”或“记一个想法”时，优先调用 `uv run python -m backend.notes --content '<正文>'`，可选 `--title`，用 `--summary` 提供主要观点总结（可含分点）。多行文本及引号必须正确 shell 转义，也可用 Python 调用 `create_note(root, payload)`。此入口已创建原文、最小卡片、索引、完成基线与日志，不重复登记；原文格式见 [记录笔记](../../../docs/reference.md#记录笔记)。原文保存用户提供的内容，不调用模型扩写。
 
 先查索引，修订已收录笔记时保留 doc_id，不用创建入口生成重复记录。首次收录允许 `topics: []` 与 `related_to: []`；有实质联系时再整理索引、卡片和必要主题。最小卡片只要求标题、type/topics/source 和 `## TL;DR`，按内容复杂度补覆盖范围、术语和关联，不为模板扩写。网页直接保存先生成短预览，Agent 收录时提炼观点；保留疑问、设想与待验证的性质。
 
@@ -60,7 +60,7 @@ description: 把新增笔记、专题文章、项目文档或外部 URL 登记�
 
 ### 新增 article（`source/articles/**/*.md`）
 
-按本地薄卡片流程收录，`doc_type="article"`。YAML front matter 字段与格式遵循 README“专题文章”：title、topics、abstract、create_time、update_time、contributors、status 必填。收录时将 title/topics 同步到索引，source_created_at 取 create_time；doc_id 和 related_to 由索引管理，其他文章元信息留在原文。读取真实写作状态，draft 为草稿，final 为用户确认定稿；收录许可不自动表示定稿。contributors 记录参与构思、整理和修订的人，author 可标明实际作者。卡片区分文章结论、Agent 建议、已实施结果和待验证项。
+按本地薄卡片流程收录，`doc_type="article"`。YAML front matter 字段与格式遵循 [专题文章](../../../docs/reference.md#专题文章)：title、topics、abstract、create_time、update_time、contributors、status 必填。收录时将 title/topics 同步到索引，source_created_at 取 create_time；doc_id 和 related_to 由索引管理，其他文章元信息留在原文。读取真实写作状态，draft 为草稿，final 为用户确认定稿；收录许可不自动表示定稿。contributors 记录参与构思、整理和修订的人，author 可标明实际作者。卡片区分文章结论、Agent 建议、已实施结果和待验证项。
 
 用户要求修订时可维护文章原文，更新 update_time，保留 create_time；主题变化同步索引、卡片及必要的主题叙事。迁移已有文档保留 doc_id、修复本地链接。原文与元信息一并参与递归哈希扫描，验证后在 maintenance.json.documents 写完成基线；未经核验不刷新。
 
@@ -83,7 +83,7 @@ description: 把新增笔记、专题文章、项目文档或外部 URL 登记�
 5. 在 `wiki/index.json` 追加 `Document`：`doc_type="external_resource"`，填好 `resource_type`，`source` 写 URL，`ingested_at` 当前时间，`source_created_at` 若原文有发布时间也填上。
 6. 同步把相关 `related_to` 补好。
 7. 若资源引入了本 topic 核心脉络里未曾出现的概念/视角，更新 `wiki/topics/<slug>.md`。
-8. 若资源是文本、Agent 或视觉语言基座模型的技术报告或发布博客（不含图像生成与 Omni 模型），同步复核专题文章 [大模型技术报告横向对照](<../../../source/articles/大模型技术报告横向对照：架构、视觉、训练与 Infra.md>)（`mtr959`）：把新披露的配置和方案补进对应章节的表格，博客未披露的项写“未披露”，必要时调整趋同/分化判断；按专题文章流程更新 update_time、related_to、卡片和维护基线。
+8. 若资源是文本、Agent 或视觉语言基座模型的技术报告或发布博客（不含图像生成与 Omni 模型），先在当前知识库的 `wiki/index.json` 中查找《大模型技术报告横向对照》。若已收录该专题文章，按索引中的 `source` 定位原文，把新披露的配置和方案补进对应章节的表格，博客未披露的项写“未披露”，必要时调整趋同/分化判断；按专题文章流程更新 update_time、related_to、卡片和维护基线。
 
 ### 一组相关外部文档（专题文档集）
 
@@ -114,7 +114,7 @@ description: 把新增笔记、专题文章、项目文档或外部 URL 登记�
 - 图片只保留原始绝对 URL，使用 `![图片说明](URL)`，不下载到本地。图片链接可能失效或受防盗链限制，保留链接不等于已读取图片内容。
 - 论文快照重建后，翻译前对照同版论文逐项核对编号公式、图表、算法及附录，尤其留意正文引用但快照中缺失的内容。表格若用换行并列多项操作和数值，在阅读器中检查窄屏换行后的对应关系；出现错位时将每项操作独立成行。
 - 检查章节和正文完整性；公式、表格、图片或正文未能完整提取时如实注明，不宣称无损转换。含公式的快照须按 [行文规范的公式与渲染检查](../../AGENT行文规范.md#公式与渲染检查) 核验完整原文、卡片及已有译文。修复快照后更新说明和原文哈希，重新检查并登记译文；索引、维护记录和日志按本技能流程处理。
-- `snapshot.json` 记录来源及实际 URL、抓取时间、获取方式、版本、文件哈希和已知缺失；格式见 README 的“外部正文快照”。下载成功不等于卡片已核验，完成内容复核后才推进维护核验时间。
+- `snapshot.json` 记录来源及实际 URL、抓取时间、获取方式、版本、文件哈希和已知缺失；格式见 [外部正文快照](../../../docs/reference.md#外部正文快照)。下载成功不等于卡片已核验，完成内容复核后才推进维护核验时间。
 - 英文正文快照在收录时默认按 [translate skill](../translate/SKILL.md) 同时生成中文译文 `translation.zh.md`（含 `docs`，不含直接用中文撰写拆解正文的 `git_repo`）；翻译所保存的正文范围，不扩展抓取范围。译文只作阅读辅助，卡片和核验仍以 `source.md` 为准；重抓导致原文变化时，译文按该技能标记过期并修订或重译。
 
 Git 仓库以仓库 URL 收录为一篇 `git_repo`，采用**「精炼中文卡片 + 详尽中文正文」**双层收录（不保存拼贴原始源码快照，也不触发翻译）。读取默认分支的固定 commit：
@@ -228,7 +228,7 @@ Git 仓库以仓库 URL 收录为一篇 `git_repo`，采用**「精炼中文卡�
 
 验证完成后显式更新 `wiki/maintenance.json`：本地笔记、专题文章和项目文档在 `documents[doc_id]` 写入本次已处理的 `source_sha256` 和 `maintained_at`。刷新前重新计算原文哈希，与开始处理时的值核对；不一致则继续复核，不能拿最新但未读过的版本盖章。扫描不会自动刷新基线。
 
-外部资源按需回抓，在 `external_resources[doc_id].last_attempt` 记录时间、URL、成功/失败及说明；只有成功读取并核对内容后才推进 `last_verified_at` / `last_verified_source`。失败保留上次成功记录，无成功记录就留空。状态字段约定见仓库根目录 `README.md` 的“维护状态格式”。
+外部资源按需回抓，在 `external_resources[doc_id].last_attempt` 记录时间、URL、成功/失败及说明；只有成功读取并核对内容后才推进 `last_verified_at` / `last_verified_source`。失败保留上次成功记录，无成功记录就留空。状态字段约定见[维护状态格式](../../../docs/reference.md#维护状态格式)。
 
 wiki 知识内容维护任务完成并验证通过后，在 `wiki/CHANGELOG.md` 顶部新增本次任务记录，按该文件约定汇总新增、修改、删除和关联调整及其原因。涉及文档附 `doc_id` 和卡片链接，涉及主题附主题链接；删除项保留 ID、标题和原因，不链接已删除文件。同一任务的索引、卡片、主题改动合并描述，格式修正可以汇总。仅扫描或未完成的工作不记为已完成维护。
 

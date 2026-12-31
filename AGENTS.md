@@ -46,11 +46,11 @@ wiki/
 
 路径由约定推导，**不进 schema**：卡片位置由 `doc_id` 唯一确定，叙事页由 `Topic.slug` 唯一确定。
 
-外部资源保留 URL，正文统一转换为 Markdown，本地只保存 `source.md` 与 `snapshot.json`，不保留 PDF/HTML。按需将正文快照存入 `source/external/<title>/`。目录名按卡片相同规则替换标题中的路径特殊字符，同名资源加来源等可读后缀；按标题定位快照，用 `snapshot.json` 中的 `doc_id` 核对身份，必要时遍历快照元数据按 ID 查找。改标题时同步重命名目录并更新链接。查询先读卡片，再按需读快照；快照缺失、不完整或需要最新信息时凭 `Document.source` 回抓。Git 仓库（`git_repo`）不保存拼贴源码快照也不走翻译，改为「精炼中文卡片 + 详尽中文正文」双层收录：卡片提炼定位、架构骨架与核心技术点摘要，详尽拆解正文存入 `source/external/<title>/source.md`（配 `snapshot.json` 记录 `doc_id`、仓库 URL、依据的 commit 版本及文件哈希），围绕用户关注点与 Agent 通览发现的亮眼设计展开实现机制、数据结构、流程图与固定 commit 的 GitHub 源码直链，并在 `maintenance.json` 记录 `last_verified_commit`；后续按需往同篇正文与卡片追加新技术点，查询涉及最新现状或未覆盖模块时先核对远端 HEAD 再查对应源码；阅读器对有本地正文的 `git_repo` 显示「正文」标签页，无本地正文时隐藏该标签页。快照格式见 README 的“外部正文快照”；下载成功不等于卡片已核验。
+外部资源保留 URL，正文统一转换为 Markdown，本地只保存 `source.md` 与 `snapshot.json`，不保留 PDF/HTML。按需将正文快照存入 `source/external/<title>/`。目录名按卡片相同规则替换标题中的路径特殊字符，同名资源加来源等可读后缀；按标题定位快照，用 `snapshot.json` 中的 `doc_id` 核对身份，必要时遍历快照元数据按 ID 查找。改标题时同步重命名目录并更新链接。查询先读卡片，再按需读快照；快照缺失、不完整或需要最新信息时凭 `Document.source` 回抓。Git 仓库（`git_repo`）不保存拼贴源码快照也不走翻译，改为「精炼中文卡片 + 详尽中文正文」双层收录：卡片提炼定位、架构骨架与核心技术点摘要，详尽拆解正文存入 `source/external/<title>/source.md`（配 `snapshot.json` 记录 `doc_id`、仓库 URL、依据的 commit 版本及文件哈希），围绕用户关注点与 Agent 通览发现的亮眼设计展开实现机制、数据结构、流程图与固定 commit 的 GitHub 源码直链，并在 `maintenance.json` 记录 `last_verified_commit`；后续按需往同篇正文与卡片追加新技术点，查询涉及最新现状或未覆盖模块时先核对远端 HEAD 再查对应源码；阅读器对有本地正文的 `git_repo` 显示「正文」标签页，无本地正文时隐藏该标签页。快照格式见 [外部正文快照](docs/reference.md#外部正文快照)；下载成功不等于卡片已核验。
 
 专题文章以 `article` 收录，位于 `source/articles/`（可递归）。每篇必填 YAML front matter：`title`、`topics`（slug 列表）、`abstract`、`create_time`、`update_time`（含时区 ISO 8601）、`contributors`（非空列表）、`status`（`draft` / `final`）。Agent 按用户写作任务维护；draft 表示草稿，final 表示用户确认定稿。未经用户确认不将草稿标为 final，定稿不等于方案已实施或事实已验证。文档正文修订时更新 update_time，create_time 保持不变；首次迁入文章目录时可用登记时间并注明此前创建时间的精度。
 
-`doc_id`、`related_to` 仍由索引管理；文章原文的 title/topics 是 ingest 输入，收录时同步到索引，浏览和检索继续以索引为准。两者不一致时 lint 报错，不能自动选择某一方覆盖另一方。摘要、参与者、状态与更新时间保留在原文，卡片说明文章结论、建议与待验证项；创建时间映射为 source_created_at。本地哈希扫描和完成基线覆盖 article。contributors 记录参与构思、整理和修订的人，author 可标明实际作者。格式与示例见 README 的“专题文章”。本地 article 与外部资源的 resource_type: article 独立；筛选前者用 article，后者用 resource:article，其他外部子类型也使用 resource: 前缀。
+`doc_id`、`related_to` 仍由索引管理；文章原文的 title/topics 是 ingest 输入，收录时同步到索引，浏览和检索继续以索引为准。两者不一致时 lint 报错，不能自动选择某一方覆盖另一方。摘要、参与者、状态与更新时间保留在原文，卡片说明文章结论、建议与待验证项；创建时间映射为 source_created_at。本地哈希扫描和完成基线覆盖 article。contributors 记录参与构思、整理和修订的人，author 可标明实际作者。格式与示例见 [专题文章](docs/reference.md#专题文章)。本地 article 与外部资源的 resource_type: article 独立；筛选前者用 article，后者用 resource:article，其他外部子类型也使用 resource: 前缀。
 
 笔记统一以 `user_note` 收录到 `source/notes/`，只保存用户自己写的想法、理解和总结；他人内容由用户自行总结成笔记，不直接以摘录收录为笔记。长短不分类型，允许 `topics: []`，不要求为随手记录扩写内容或创建主题。最小卡片保留 type/topics/source 与 TL;DR，由 Agent 提炼主要观点；内容复杂时再补覆盖范围、术语与关联，不将设想写成已证实结论。阅读默认打开卡片，标题、主题和关联以索引为准，原文参与本地维护扫描。
 
@@ -80,9 +80,9 @@ Web 后端集中在 `backend/`：`server.py` 负责 HTTP 服务，`agent.py` 负
 
 `uv run python -m backend.server` 启动本地 Web UI，前端采用 React + TypeScript + Vite，源码入口为 `web/src/main.tsx`，HTML 入口为 `web/index.html`，左侧导航在资料与关系图谱（`/graph`）之间切换。颜色、字号与尺寸统一由 `web/src/app.css` 的 CSS 变量定义，深色主题只覆盖颜色变量，图谱画布同样读取这些变量；主题选择保存在浏览器本地，图标集中在 `web/src/Icon.tsx`。`⌘K` 快速跳转（`web/src/CommandPalette.tsx`）复用 `/api/search`。图谱实现在 `web/src/graph/Graph.tsx`、`web/src/graph/graphCanvas.ts` 和 `web/src/graph/graph.css`，与阅读器共享导航、主题配色和 `/api/library` 数据；离开图谱视图时释放动画与尺寸监听。阅读器支持资料集/主题/类型筛选、标题与卡片搜索、卡片/原文/已登记中文译文切换（译文不进搜索索引）、公式和代码渲染。Mermaid 代码块由 `web/src/Markdown.tsx` 按需加载 `web/src/mermaid.ts` 渲染为 SVG，使用 strict 安全模式；切换文档时忽略旧渲染结果，失败保留源码与错误提示，依赖随本地构建发布。引用块首行为 `[!type]-` / `[!type]+` 的 Obsidian callout 在 `renderMarkdown` 中转为可折叠的 `<details>`，不开放原始 HTML。`/api/library` 从现有文件生成阅读所需数据，通过 `snapshot.json` 的 `doc_id` 定位成功的外部快照。卡片路径由服务按文件名推导，资料列表仅返回卡片摘要，打开卡片时按需读取正文；不另存索引或图数据，不在浏览时更新维护状态或触发 Agent。Web 写任务结束后刷新阅读索引；外部修改后手动刷新页面。前端依赖通过 `web/package-lock.json` 锁定。首次运行 `npm --prefix web ci`，修改前端后运行 `npm --prefix web run build`；服务只提供 `web/dist/` 构建产物，不开放前端源码或 node_modules。根目录 Makefile 提供 install/build/serve/dev/test/check；`make serve` 通过 `scripts/install_web.mjs` 检查依赖文件内容指纹，仅在指纹缺失或变化时运行 `npm ci`，安装成功后将指纹保存在 `web/node_modules/`，再构建并启动；`make install` 强制安装并更新指纹，`make dev` 同时管理后端与 Vite，任一退出时停止另一进程组。后端及 Vite 代理统一读取 `AGENTIC_WIKI_WEB_PORT`（默认 8765），该变量不改变 Vite 自身的开发端口；前端测试运行 `npm --prefix web test`。页面不依赖运行时 CDN。 搜索由 `backend/search.py` 的 SQLite FTS5 BM25 提供，中文使用 jieba 搜索分词，英文完整 token 匹配；阅读器与图谱共用 `/api/search` 和 `web/src/useSearch.ts`，不能重新使用子串匹配。搜索索引保存在内存，知识索引、卡片、本地笔记原文或阅读笔记文件版本变化后重建；不改写知识内容或维护状态。搜索默认按相关度排序，索引标题、元数据（资料集、主题名与来源中的 arXiv 编号）、用户自写内容（本地笔记原文与阅读笔记，权重高于卡片）及卡片正文，返回原始可见文本的命中片段及 UTF-16 高亮位置；关联说明、普通链接地址和维护说明不参与索引。
 
-交互式嵌入由 `web/src/reader/interactive.ts` 处理。已登记资料用 `interactive` 围栏引用 `wiki/figures/<doc_id>/<名称>.html`，只放已审查的自包含文件，规则见 README 的“交互组件示例”。保持 iframe 沙箱、内容安全策略和组件源码的纯文本响应。外观随阅读器同步，同篇正文内通过独立 MessageChannel 转发组件状态，切换正文时释放端口。
+交互式嵌入由 `web/src/reader/interactive.ts` 处理。已登记资料用 `interactive` 围栏引用 `wiki/figures/<doc_id>/<名称>.html`，只放已审查的自包含文件，规则见 [交互组件示例](docs/reference.md#交互组件示例)。保持 iframe 沙箱、内容安全策略和组件源码的纯文本响应。外观随阅读器同步，同篇正文内通过独立 MessageChannel 转发组件状态，切换正文时释放端口。
 
-静态正文配图为 SVG（手写或由 `scripts/figures/<doc_id>_figures.py` 生成，公共排版工具在 `scripts/figures/svg_figures.py`），保存为 `wiki/figures/<doc_id>/<名称>.svg`，以相对路径 Markdown 图片插入；不截图成 PNG，详见 README“正文配图”。
+静态正文配图为 SVG（手写或由 `scripts/figures/<doc_id>_figures.py` 生成，公共排版工具在 `scripts/figures/svg_figures.py`），保存为 `wiki/figures/<doc_id>/<名称>.svg`，以相对路径 Markdown 图片插入；不截图成 PNG，详见 [正文配图](docs/reference.md#正文配图)。
 
 Web 与桌面端共用 `backend/agent.py` 的 `AgentService`。`backend/workbench/` 分别处理 Codex 通信（rpc）、会话与历史存储（sessions）、待发队列（queue）、项目和模型目录（catalogs）、消息合并（transcript）、知识库检查（checks）和状态推送（events、stream）。状态变更在服务的 condition 锁内推进版本并通知订阅者，网络写入在锁外完成。只有已有消息的连续文本追加可以发增量，其他变化使用快照。保留 `/api/agent/state` 的长轮询和既有写接口，`/api/agent/events` 复用相同的访问校验。前端 `web/src/agent/agentStream.ts` 负责订阅、校验版本和回退。
 
@@ -98,11 +98,11 @@ Web 与桌面端共用 `backend/agent.py` 的 `AgentService`。`backend/workbenc
 
 ## 持续维护
 
-arXiv HTML 快照使用 `uv run fetch-arxiv <URL或编号> --doc-id <ID>`（`cli/fetch_arxiv.py`），流程见 README“arXiv HTML 抓取工具”。工具只处理抓取、转换和快照报告；卡片、索引、主题及维护核验时间仍按 ingest 流程更新。
+arXiv HTML 快照使用 `uv run fetch-arxiv <URL或编号> --doc-id <ID>`（`cli/fetch_arxiv.py`），流程见 [arXiv HTML 抓取工具](docs/reference.md#arxiv-html-抓取工具)。工具只处理抓取、转换和快照报告；卡片、索引、主题及维护核验时间仍按 ingest 流程更新。
 
 用户新增/修改笔记、专题文章或项目文档后，以及提交前，运行 `uv run python scripts/check_maintenance.py`。默认不联网，只检查本地原文与维护状态并展示已有外部核验记录；需要比较已收录 Git 仓库默认分支 HEAD 时显式加 `--check-remote`。脚本只读，退出码 1 表示存在待维护项或启用后的 Git 远端检查失败，不代表脚本故障。`--json` 提供当前原文哈希、必查卡片、主题/双向关联复核候选和回归题候选，并以 `check_remote` 标明是否启用远端检查；仅启用时报告 HEAD 差异。默认检查通过不表示远端版本已核验，扫描不自动更新已核验 commit。
 
-原文变化时保留 `doc_id`，按 ingest 的增量维护流程复核内容。先完成卡片、关联与必要主题更新，验证后才更新该文档的维护基线；扫描或只改了一半不能刷新基线。删除或疑似改名只报告，不自动删除文档记录。详情及状态文件格式见 [README.md](README.md)。
+原文变化时保留 `doc_id`，按 ingest 的增量维护流程复核内容。先完成卡片、关联与必要主题更新，验证后才更新该文档的维护基线；扫描或只改了一半不能刷新基线。删除或疑似改名只报告，不自动删除文档记录。详情及状态文件格式见 [维护状态格式](docs/reference.md#维护状态格式)。
 
 每次 wiki 知识内容维护任务（包括独立的删除、分类或关联调整）完成并验证通过后，按 知识库的 `wiki/CHANGELOG.md` 的约定新增一条任务记录，说明增删改及原因，并附文档 ID 和有效链接。日志记录变化历史，`maintenance.json` 保存当前维护状态，备份由用户独立管理。
 
