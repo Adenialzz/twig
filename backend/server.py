@@ -155,6 +155,10 @@ class Handler(SimpleHTTPRequestHandler):
     protocol_version = "HTTP/1.1"
     extensions_map = {**SimpleHTTPRequestHandler.extensions_map, ".md": "text/plain; charset=utf-8"}
     PUBLIC_ICONS = {"/web/apple-touch-icon.png", "/web/favicon.svg", "/apple-touch-icon.png"}
+    APP_PAGES = {
+        "/", "/library", "/graph", "/journal", "/annotations", "/agent", "/source-edit", "/note-new",
+        "/notes", "/articles", "/resources",
+    }
 
     def setup(self):
         super().setup()
@@ -193,7 +197,10 @@ class Handler(SimpleHTTPRequestHandler):
 
     def translate_path(self, path):
         page = urlsplit(path).path
-        if page in {"/", "/library", "/graph", "/journal", "/annotations", "/agent", "/source-edit", "/note-new"} or re.fullmatch(r"/doc/[\w-]+", page):
+        if (page in self.APP_PAGES
+                or re.fullmatch(r"/doc/[A-Za-z0-9_-]+(?:/(?:source|zh|note|edit))?", page)
+                or re.fullmatch(r"/(?:topic|journal|agent)/[A-Za-z0-9_-]+", page)
+                or re.fullmatch(r"/resources/(?:paper|article|docs|product|git_repo)", page)):
             path = "/web/index.html"
         elif page == "/apple-touch-icon.png":
             path = "/web/apple-touch-icon.png"

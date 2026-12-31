@@ -17,7 +17,7 @@ it('resumes the last reading view and only shows unfinished notes on request',()
   localStorage.setItem('wiki.readingPosition.doc:abc123:source','{"fraction":0.5}');
   const doc=library.documents[0];
   render(<Home library={{...library,documents:[doc,{...doc,doc_id:'new',title:'新建',summary:'正文预览（待整理）：正文'},{...doc,doc_id:'loose',title:'随记',topics:[]}]}}/>);
-  expect(screen.getByRole('link',{name:/测试笔记.*原文.*50%/}).getAttribute('href')).toBe('/doc/abc123?view=source');
+  expect(screen.getByRole('link',{name:/测试笔记.*原文.*50%/}).getAttribute('href')).toBe('/doc/abc123/source');
   expect(screen.queryByText('随记')).toBeNull();
   select('待整理');
   expect(screen.queryByText('测试笔记')).toBeNull();
@@ -29,7 +29,7 @@ it('falls back to recent updates when all history is stale, with unknown updates
   const [unknown,known]=library.documents;
   render(<Home library={{...library,documents:[unknown,{...known,updated_at:'2026-10-04T08:00:00Z'}]}}/>);
   expect(screen.getByRole('button',{name:'最近更新',pressed:true})).toBeTruthy();
-  expect(screen.getAllByRole('link').map(link=>link.getAttribute('href'))).toEqual(['/library?sort=updated','/doc/def456','/doc/abc123']);
+  expect(screen.getAllByRole('link').map(link=>link.getAttribute('href'))).toEqual(['/library','/doc/def456','/doc/abc123']);
   expect(screen.getByText('收录 2026.10.05')).toBeTruthy();
   expect(screen.queryByText('还没有阅读记录')).toBeNull();
   select('最近阅读');

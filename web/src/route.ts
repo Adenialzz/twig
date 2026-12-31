@@ -1,18 +1,49 @@
 import {useEffect,useSyncExternalStore} from 'react';
+import {resourceTypeNames} from './library';
 import type {Route} from './types';
 
 const pages=['library','journal','annotations','agent','graph','source-edit','note-new'];
+const views=new Map([['source','source'],['translation','zh'],['reading-note','note']]);
+const lists=new Map([
+  ['user_note','notes'],['article','articles'],['external_resource','resources'],
+  ...Object.keys(resourceTypeNames).map(kind=>['resource:'+kind,'resources/'+kind] as const),
+]);
+const byPath=(paths:Map<string,string>)=>new Map([...paths].map(([key,path])=>[path,key]));
+const viewByPath=byPath(views),typeByPath=byPath(lists);
+const segment=/^[\w-]+$/;
+
+function url(path:string,query:Route){
+  const params=new URLSearchParams();
+  for(const [key,value] of Object.entries(query))if(value)params.set(key,value);
+  return path+(params.size?'?'+params:'');
+}
 
 export function href(route: Route = {}) {
   const {page, ...query}=route;
-  let path=page && pages.includes(page) ? '/'+page : '/';
-  if((!page||page==='library') && query.doc && /^[\w-]+$/.test(query.doc)){
-    path='/doc/'+query.doc;
-    delete query.doc;
+  const {doc,thread,topic,anchor,annotation}=query;
+  const library=!page||page==='library';
+  if((library||page==='source-edit')&&doc&&segment.test(doc)){
+    if(page==='source-edit')return '/doc/'+doc+'/edit';
+    const view=query.summary==='1'?'reading-note':query.view;
+    const suffix=views.get(view||'');
+    return url('/doc/'+doc+(suffix?'/'+suffix:''),{anchor,annotation});
   }
-  const params=new URLSearchParams();
-  Object.entries(query).forEach(([key,value])=>{if(value)params.set(key,value);});
-  return path+(params.size?'?'+params:'');
+  if(page==='journal'){
+    if(doc&&segment.test(doc))return url('/journal/'+doc,{mode:query.mode,anchor});
+    delete query.list;
+  }
+  if(page==='agent'&&thread&&segment.test(thread))return url('/agent/'+thread,{context:query.context});
+  if(library&&!doc&&!query.path){
+    if(!page&&!Object.values(query).some(Boolean))return '/';
+    if(topic&&!query.list&&segment.test(topic))return url('/topic/'+topic,{anchor,annotation});
+    const list=lists.get(query.type||'');
+    if(list)delete query.type;
+    // /library?topic=... 是已有的主题脉络链接，只有这里需要显式区分列表。
+    if(list||!topic)delete query.list;
+    if(query.sort===(query.q?.trim()?'relevance':'updated'))delete query.sort;
+    return url('/'+(list||'library'),query);
+  }
+  return url(page&&pages.includes(page)?'/'+page:'/',query);
 }
 
 export function parseRoute(link:string):Route|undefined{
@@ -22,22 +53,51 @@ export function parseRoute(link:string):Route|undefined{
   const page=pathname.slice(1);
   if(!page)return route;
   if(pages.includes(page))return {...route,page};
-  if(/^doc\/[\w-]+$/.test(page))return {...route,page:'library',doc:page.slice(4)};
-}
-
-export function migrateLegacyLink(){
-  if(!['/','/web/index.html','/web/'].includes(location.pathname))return;
-  if(location.hash.includes('=')){
-    history.replaceState(null,'',href(Object.fromEntries(new URLSearchParams(location.hash.slice(1)))));
-  }else if(location.pathname!=='/')history.replaceState(null,'','/'+location.search);
+  const type=typeByPath.get(page);
+  if(type)return {...route,page:'library',type,...(route.topic?{list:'1'}:{})};
+  const match=/^(doc|topic|journal|agent)\/([\w-]+)(?:\/([\w-]+))?$/.exec(page);
+  if(!match)return;
+  const [,section,id,suffix]=match;
+  if(suffix){
+    if(section!=='doc')return;
+    if(suffix==='edit')return {page:'source-edit',doc:id};
+    const view=viewByPath.get(suffix);
+    if(view)return {page:'library',doc:id,view,anchor:route.anchor,annotation:route.annotation};
+    return;
+  }
+  if(section==='doc')return {...route,page:'library',doc:id};
+  if(section==='agent')return {...route,page:section,thread:id};
+  if(section==='journal')return {...route,page:section,doc:id};
+  return {page:'library',topic:id,anchor:route.anchor,annotation:route.annotation};
 }
 
 const current=()=>location.pathname+location.search;
+export const currentRoute=()=>parseRoute(current())!;
+
+// 保存提示、浮层操作和旧文档链接附带的筛选只属于当前历史记录。
+function routeState({page,doc,q,topic,collection,type,sort,saved,list}:Route){
+  if(doc&&page!=='journal'&&(q||topic||collection||type||sort||saved))
+    return {twig:{q,topic,collection,type,sort,saved}};
+  return list?{twig:{list}}:null;
+}
+
+export function replaceRoute(route:Route,path=href(route)){
+  history.replaceState(routeState(route),'',path);
+}
+
+export function migrateLegacyLink(){
+  const entry=['/','/web/index.html','/web/'].includes(location.pathname);
+  const hashRoute=entry&&location.hash.includes('=');
+  const route=hashRoute?Object.fromEntries(new URLSearchParams(location.hash.slice(1)))
+    :parseRoute(entry?'/'+location.search:current());
+  if(route&&(hashRoute||href(route)!==current()))replaceRoute(route);
+}
+
 export function navigate(route: Route, replace = false) {
   const next=href(route);
   if(!replace && current()===next)return;
-  if(replace)history.replaceState(null,'',next);
-  else history.pushState(null,'',next);
+  if(replace)replaceRoute(route,next);
+  else history.pushState(routeState(route),'',next);
   window.dispatchEvent(new Event('route-change'));
 }
 function follow(event:MouseEvent){
@@ -65,19 +125,19 @@ export function useLeaveGuard(dirty:boolean,busy=false,active=true) {
   },[dirty,busy,active]);
 }
 const subscribe = (listener: () => void) => {
-  let previous=current();
+  let previous=current(),previousState=history.state;
+  const switched=()=>{previous=current();previousState=history.state;listener();};
   const changed=()=>{
-    const next=parseRoute(current())!;
+    const next=currentRoute();
     const leavingReader=!Object.keys(next).length||!!next.page&&!['library','journal'].includes(next.page);
     const listOnly=!leavingReader&&!next.doc&&!next.path&&(!next.topic||next.list!==undefined);
     const from=parseRoute(previous)!;
     const inReader=Object.keys(from).length&&['library','journal'].includes(from.page||'library');
     if(!(listOnly&&inReader)&&current()!==previous&&[...leaveGuards].some(guard=>!guard(leavingReader))){
-      history.replaceState(null,'',previous);return;
+      history.replaceState(previousState,'',previous);return;
     }
-    previous=current();listener();
+    switched();
   };
-  const switched=()=>{previous=current();listener();};
   document.addEventListener('click',follow);
   window.addEventListener('popstate',changed);
   window.addEventListener('route-change',changed);
@@ -90,5 +150,6 @@ const subscribe = (listener: () => void) => {
   };
 };
 export function useRoute(): Route {
-  return parseRoute(useSyncExternalStore(subscribe,current))!;
+  const route=parseRoute(useSyncExternalStore(subscribe,current))!;
+  return {...history.state?.twig,...route};
 }

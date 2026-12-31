@@ -22,7 +22,8 @@ test('无标题随笔自动保存后可以从列表重新打开',async({page})=>
   await page.locator('textarea').press('Escape');
   await expect(page).toHaveURL(/mode=new/);
   await page.locator('textarea').press('ControlOrMeta+Enter');
-  await expect(page).not.toHaveURL(/mode=new/);
+  const [id]=entries.keys();
+  await expect(page).toHaveURL('/journal/'+id);
   await expect(page.getByRole('button',{name:'编辑随笔'})).toBeVisible();
   await page.getByRole('link',{name:'随笔',exact:true}).click();
   await page.getByRole('link',{name:/雨停时去了公园/}).click();
@@ -198,6 +199,7 @@ test('长随笔恢复阅读位置、目录宽度和章节链接，冲突可放�
   await expect.poll(()=>pane.evaluate(el=>el.scrollTop)).toBeCloseTo(1350,0);
   expect(await width()).toBe(changed);
   const link=await page.getByRole('link',{name:'章节 48',exact:true}).getAttribute('href');
+  expect(link).toMatch(/^\/journal\/long-entry\?anchor=.+/);
   await page.goto(link!);
   await expect(page.getByRole('heading',{name:'章节 48',exact:true})).toBeInViewport();
   await page.setViewportSize({width:600,height:800});

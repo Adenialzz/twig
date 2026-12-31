@@ -2,12 +2,14 @@ import {afterEach,beforeEach,expect,it,vi} from 'vitest';
 import {act,cleanup,fireEvent,render,screen,waitFor} from '@testing-library/react';
 import {NoteForm} from './NoteForm';
 import {LibraryPage} from './Reader';
-import {useRoute} from '../route';
+import {migrateLegacyLink,useRoute} from '../route';
+import {ReaderTabs} from './ReaderTabs';
+import {useState} from 'react';
 import {library} from '../testFixtures';
 
 const source={title:'测试笔记',source:'source/notes/test.md',body:'原始正文',revision:'hash1',text:'# 标题\n原始正文'};
 beforeEach(()=>localStorage.setItem('wiki.editorMode','source'));
-afterEach(()=>{cleanup();vi.unstubAllGlobals();vi.restoreAllMocks();vi.useRealTimers();history.replaceState(null,'','/');});
+afterEach(()=>{cleanup();sessionStorage.clear();vi.unstubAllGlobals();vi.restoreAllMocks();vi.useRealTimers();history.replaceState(null,'','/');});
 function editor(refresh=vi.fn().mockResolvedValue(undefined)){
   return <NoteForm docId="abc123" library={library} refresh={refresh}/>;
 }
@@ -49,7 +51,7 @@ it('autosaves an emptied existing note and completes without another write',asyn
   await act(async()=>{await vi.advanceTimersByTimeAsync(1200);});
   expect(fetch).toHaveBeenCalledTimes(2);expect(JSON.parse(fetch.mock.calls[1][1].body)).toMatchObject({body:'',revision:'hash1'});
   await act(async()=>fireEvent.click(screen.getByText('完成')));
-  expect(location.search).toContain('view=source');expect(fetch).toHaveBeenCalledTimes(2);expect(screen.queryByRole('alert')).toBeNull();
+  expect(location.pathname+location.search).toBe('/doc/abc123/source');expect(fetch).toHaveBeenCalledTimes(2);expect(screen.queryByRole('alert')).toBeNull();
 });
 it('autosaves the body while holding title changes until blur',async()=>{
   const fetch=vi.fn().mockResolvedValueOnce({ok:true,json:async()=>source})
@@ -82,7 +84,7 @@ it('guards route changes, reload and back button while dirty, and shows discard 
   const body=await screen.findByLabelText('正文');
   fireEvent.click(screen.getByRole('button',{name:'返回'}));
   expect(confirm).not.toHaveBeenCalled();
-  expect(location.search).toContain('view=source');
+  expect(location.pathname+location.search).toBe('/doc/abc123/source');
 
   history.replaceState(null,'','/source-edit?doc=abc123');
   cleanup();render(<Host/>);
@@ -102,7 +104,7 @@ it('guards route changes, reload and back button while dirty, and shows discard 
   expect(screen.getByText('放弃未保存修改')).toBeTruthy();
   confirm.mockReturnValue(true);
   fireEvent.click(screen.getByText('放弃未保存修改'));
-  await waitFor(()=>expect(location.search).toContain('view=source'));
+  await waitFor(()=>expect(location.pathname+location.search).toBe('/doc/abc123/source'));
 });
 it('offers editing only for personal notes',()=>{
   HTMLElement.prototype.scrollTo=vi.fn();HTMLElement.prototype.scrollIntoView=vi.fn();
@@ -127,19 +129,26 @@ it('saves from the card and opens the updated source without a leave warning',as
     return {ok:true,text:async()=>text};
   }));
   const refresh=vi.fn().mockResolvedValue(undefined);
-  function Host(){const route=useRoute();return route.page==='source-edit'?<NoteForm route={route} library={library} docId={route.doc} refresh={refresh}/>:<LibraryPage library={library} route={route}/>;}
-  history.replaceState(null,'','/doc/abc123?type=user_note&sort=updated');
+  function Host(){
+    const route=useRoute(),[collapsed,setCollapsed]=useState(true);
+    return route.page==='source-edit'?<NoteForm route={route} library={library} docId={route.doc} refresh={refresh}/>
+      :<ReaderTabs route={route} library={library} collapsed={collapsed} setCollapsed={setCollapsed}
+        render={sidebar=><LibraryPage library={library} route={sidebar}/>}/>;
+  }
+  history.replaceState(null,'','/doc/abc123?type=user_note&sort=title');
+  migrateLegacyLink();
   render(<Host/>);
   fireEvent.click(screen.getByRole('button',{name:'编辑原文'}));
   fireEvent.change(await screen.findByLabelText('正文'),{target:{value:'已保存的新正文'}});
   fireEvent.keyDown(screen.getByLabelText('正文'),{key:'Escape'});
-  expect(location.pathname).toBe('/source-edit');
+  expect(location.pathname+location.search).toBe('/doc/abc123/edit');
   fireEvent.keyDown(screen.getByLabelText('正文'),{key:'Enter',ctrlKey:true});
   await screen.findByText('原文已更新，卡片待整理。');
   await screen.findByText('已保存的新正文');
-  expect(location.search).toContain('view=source');
-  expect(location.search).toContain('sort=updated');
-  expect(location.search).toContain('type=user_note');
+  expect(location.pathname+location.search).toBe('/doc/abc123/source');
+  fireEvent.keyDown(document.body,{key:']'});
+  expect(screen.getByRole('heading',{level:2,name:'笔记'})).toBeTruthy();
+  expect(screen.getByLabelText('排列方式')).toHaveProperty('value','title');
   expect(refresh).toHaveBeenCalledOnce();
   expect(confirm).not.toHaveBeenCalled();
 });

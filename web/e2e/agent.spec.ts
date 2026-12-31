@@ -62,13 +62,13 @@ test('新建小窗可记笔记或直接收录，提交后进入对应工作台�
   const before=libraryReads;
   await input.press('Enter');
   await expect(dialog).toBeHidden();
-  await expect(page).toHaveURL(/\/agent\?thread=saved$/);
+  await expect(page).toHaveURL('/agent/saved');
   await expect(page.getByText('正在核对实验方法')).toBeVisible();
   expect(submissions).toEqual([expect.stringMatching(/收录.*https:\/\/example\.org\/notes\n请关注实验方法$/)]);
   finish();
   await expect(page.getByText('实验方法已整理到知识卡片')).toBeVisible();
   await expect.poll(()=>libraryReads).toBe(before+1);
-  await expect(page).toHaveURL(/\/agent\?thread=saved$/);
+  await expect(page).toHaveURL('/agent/saved');
 });
 
 test('小窗切换保留两份草稿，保存笔记后原地刷新列表',async({page})=>{

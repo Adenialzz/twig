@@ -643,12 +643,28 @@ class HTTPTests(unittest.TestCase):
         connection.close()
         return status, content
 
+    def test_app_routes_serve_index_for_direct_navigation(self):
+        index = self.request("GET", "/web/index.html")
+        self.assertEqual(index[0], 200)
+        for path in (
+            "/", "/agent?thread=1", "/graph", "/doc/abc123?view=source", "/journal?doc=123",
+            "/library", "/annotations", "/source-edit?doc=abc123", "/note-new",
+            "/doc/Abc_1-2", "/doc/a/source?anchor=intro", "/doc/a/zh", "/doc/a/note", "/doc/a/edit",
+            "/topic/ai-agents", "/journal/entry-1", "/agent/thread_1", "/notes", "/articles", "/resources",
+            "/resources/paper", "/resources/article", "/resources/docs", "/resources/product", "/resources/git_repo",
+        ):
+            with self.subTest(path=path):
+                self.assertEqual(self.request("GET", path), index)
+                self.assertEqual(self.request("HEAD", path), (200, b""))
+        for path in (
+            "/unknown", "/api/unknown", "/doc/a/b", "/doc/a/source/extra", "/doc/a.md", "/doc//note",
+            "/topic/a%2Fb", "/journal/entry.md", "/agent/a/b", "/resources/unknown", "/resources/paper/edit",
+        ):
+            with self.subTest(path=path):
+                self.assertEqual(self.request("GET", path)[0], 404)
+                self.assertEqual(self.request("HEAD", path)[0], 404)
+
     def test_static_hidden_traversal_symlink_and_directory_boundaries(self):
-        self.assertEqual(self.request("GET", "/web/index.html")[0], 200)
-        for path in ("/", "/agent?thread=1", "/graph", "/doc/abc123?view=source", "/journal", "/library", "/annotations", "/source-edit", "/note-new"):
-            self.assertEqual(self.request("GET", path), self.request("GET", "/web/index.html"))
-        for path in ("/unknown", "/doc/a/b", "/api/unknown"):
-            self.assertEqual(self.request("GET", path)[0], 404)
         self.assertEqual(self.request("GET", "/wiki/card.md")[0], 200)
         for path in ("/.git/config", "/.agent-wiki/sessions.json", "/source/.hidden.md", "/web/leak", "/web/src/App.tsx", "/web/package.json", "/wiki/", "/web/%2e%2e/.git/config"):
             with self.subTest(path=path):

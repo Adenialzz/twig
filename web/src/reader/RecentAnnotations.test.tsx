@@ -12,8 +12,7 @@ it('links a recent annotation to its document, reading version and annotation',a
   await waitFor(()=>expect(view.getByText('最新评论正文')).toBeTruthy());
   const link=view.getByRole('link');
   const url=new URL((link as HTMLAnchorElement).href);
-  expect(url.pathname).toBe('/doc/'+doc.doc_id);
-  expect(url.searchParams.get('view')).toBe('translation');
+  expect(url.pathname).toBe('/doc/'+doc.doc_id+'/zh');
   expect(url.searchParams.get('annotation')).toBe('note');
   expect(view.getByText(doc.title)).toBeTruthy();expect(view.getByText('中文译文')).toBeTruthy();
 });
@@ -32,7 +31,7 @@ it('merges by modification time and filters summaries independently',async()=>{
   expect(first.classList.contains('recent-summary')).toBe(true);
   expect(first.textContent).toContain(doc.title);
   expect(first.textContent).not.toContain('总结摘录');
-  expect(first.querySelector('a')?.getAttribute('href')).toContain('view=reading-note');
+  expect(first.querySelector('a')?.getAttribute('href')).toBe('/doc/'+doc.doc_id+'/note');
   fireEvent.click(view.getByRole('button',{name:'阅读笔记'}));expect(view.queryByText('批注摘录')).toBeNull();
   fireEvent.click(view.getByRole('button',{name:'批注'}));expect(view.container.querySelector('.recent-summary')).toBeNull();
   fireEvent.click(view.getByRole('button',{name:'全部'}));expect(view.getAllByRole('article')).toHaveLength(2);

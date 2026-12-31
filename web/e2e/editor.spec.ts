@@ -33,6 +33,7 @@ async function fixture(page:Page,initial='原始正文',initialSummary='原始�
   await page.route('**/wiki/README.md',route=>route.fulfill({body:'# 测试知识库',contentType:'text/plain'}));
   return {writes,errors,get body(){return body;},get summary(){return summary;},set conflict(value:boolean){conflict=value;},set delay(value:number){delay=value;}};
 }
+const sourceURL='/doc/test01/source';
 async function edit(page:Page){await page.goto('/source-edit?doc=test01');const input=page.getByRole('textbox',{name:'正文',exact:true});await expect(input).toHaveAttribute('contenteditable','true');return input;}
 
 test('顶部操作按内容和导航分组，窄屏能用键盘到达末项且不挤出视口',async({page})=>{
@@ -83,15 +84,16 @@ test('编辑原文分别恢复可视模式和源码模式的滚动位置，且�
   const state=await fixture(page,Array.from({length:100},(_,i)=>'第 '+i+' 段正文').join('\n\n'));
   await edit(page);
   const pane=page.locator('.note-page');
-  const pageTop=()=>page.evaluate(()=>window.scrollY);
+  const canvas=pane.locator('.editor-scroll-body');
+  const pageTop=()=>canvas.evaluate(el=>el.scrollTop);
   await expect(page.getByRole('button',{name:'粗体',exact:true})).toBeEnabled();
-  await page.evaluate(()=>window.scrollTo(0,900));
+  await canvas.evaluate(el=>el.scrollTop=900);
   await expect.poll(pageTop).toBe(900);
   await page.getByRole('button',{name:'源码',exact:true}).click();
   const source=page.locator('textarea[aria-label="正文"]');
   await expect(source).toBeVisible();
   await expect.poll(()=>source.evaluate(element=>element.scrollHeight<=element.clientHeight+1&&element.clientHeight>600)).toBe(true);
-  await page.evaluate(()=>window.scrollTo(0,600));
+  await canvas.evaluate(el=>el.scrollTop=600);
   await expect.poll(pageTop).toBe(600);
   await page.getByRole('button',{name:'可视',exact:true}).click();
   await expect.poll(pageTop).toBe(900);
@@ -126,7 +128,7 @@ async function finishEntry(page:Page,entry:Entry){
   if(entry==='summary'){
     await page.getByRole('region',{name:'编辑阅读笔记'}).getByRole('button',{name:'完成',exact:true}).click();await expect(page.getByRole('region',{name:'编辑阅读笔记'})).not.toBeVisible();
   }else{
-    await page.getByRole('button',{name:'完成',exact:true}).click();await expect(page).toHaveURL(/view=source/);
+    await page.getByRole('button',{name:'完成',exact:true}).click();await expect(page).toHaveURL(sourceURL);
   }
 }
 
@@ -206,7 +208,7 @@ test('opening, focusing, switching modes and finishing does not save untouched b
   await input.click();await page.getByRole('button',{name:'源码',exact:true}).click();
   await expect(page.getByLabel('正文',{exact:true})).toHaveValue(state.body);
   await page.getByRole('button',{name:'可视',exact:true}).click();await expect(input).toHaveAttribute('contenteditable','true');
-  await page.getByRole('button',{name:'完成',exact:true}).click();await expect(page).toHaveURL(/view=source/);
+  await page.getByRole('button',{name:'完成',exact:true}).click();await expect(page).toHaveURL(sourceURL);
   expect(state.writes).toHaveLength(0);expect(state.errors).toEqual([]);
 });
 test('repeated visual mounts keep one editor and do not rewrite untouched content',async({page})=>{
@@ -216,7 +218,7 @@ test('repeated visual mounts keep one editor and do not rewrite untouched conten
     await page.getByRole('button',{name:'可视',exact:true}).click();await expect(input).toHaveAttribute('contenteditable','true');
     await expect(page.locator('.ProseMirror')).toHaveCount(1);
   }
-  await page.getByRole('button',{name:'完成',exact:true}).click();await expect(page).toHaveURL(/view=source/);
+  await page.getByRole('button',{name:'完成',exact:true}).click();await expect(page).toHaveURL(sourceURL);
   expect(state.writes).toHaveLength(0);expect(state.errors).toEqual([]);
 });
 test('browser paste events preserve Markdown and reject image files',async({page})=>{
@@ -231,7 +233,7 @@ test('browser paste events preserve Markdown and reject image files',async({page
     element.dispatchEvent(new ClipboardEvent('paste',{clipboardData:data,bubbles:true,cancelable:true}));
   });
   await expect(page.getByRole('status')).toContainText('暂不支持粘贴图片文件');await expect(input.locator('img')).toHaveCount(0);
-  await page.getByRole('button',{name:'完成',exact:true}).click();await expect(page).toHaveURL(/view=source/);
+  await page.getByRole('button',{name:'完成',exact:true}).click();await expect(page).toHaveURL(sourceURL);
   expect(state.body).toContain('**粗体**');expect(state.body).toContain('](<中文 文件.md>)');expect(state.body).not.toContain('blob:');expect(state.errors).toEqual([]);
 });
 test('visual, source and preview show the same body without injecting the note title',async({page})=>{
@@ -265,7 +267,7 @@ test('Chinese composition, immediate finish and undo survive value feedback',asy
   await session.send('Input.insertText',{text:'中文末字'});
   await page.getByRole('button',{name:'撤销',exact:true}).click();await expect(input).not.toContainText('中文末字');
   await page.getByRole('button',{name:'重做',exact:true}).click();await expect(input).toContainText('中文末字');
-  await page.getByRole('button',{name:'完成',exact:true}).click();await expect(page).toHaveURL(/view=source/);
+  await page.getByRole('button',{name:'完成',exact:true}).click();await expect(page).toHaveURL(sourceURL);
   expect(state.body).toContain('原始正文中文末字');expect(state.errors).toEqual([]);
 });
 test('new note is created once and opens its saved source',async({page})=>{
@@ -273,7 +275,7 @@ test('new note is created once and opens its saved source',async({page})=>{
   await page.getByLabel('标题（可选）').fill('初版测试');
   const input=page.getByRole('textbox',{name:'正文',exact:true});await expect(input).toHaveAttribute('contenteditable','true');
   await input.fill('新建中文笔记');await page.getByRole('button',{name:'完成',exact:true}).click();
-  await expect(page).toHaveURL(/view=source/);expect(state.writes.filter(write=>write.path==='/api/notes')).toHaveLength(1);expect(state.body).toContain('新建中文笔记');expect(state.errors).toEqual([]);
+  await expect(page).toHaveURL(sourceURL);expect(state.writes.filter(write=>write.path==='/api/notes')).toHaveLength(1);expect(state.body).toContain('新建中文笔记');expect(state.errors).toEqual([]);
 });
 
 test('Ctrl+Enter saves the focused code language before closing the full-page summary; Escape saves and closes floating window',async({page})=>{
@@ -298,7 +300,7 @@ test('edits made during a pending save are flushed before finishing',async({page
   const state=await fixture(page);state.delay=400;const input=await edit(page);
   await input.fill('第一版');await expect.poll(()=>state.writes.length).toBe(1);
   await input.fill('保存期间继续输入的末字');await page.getByRole('button',{name:'完成',exact:true}).click();
-  await expect(page).toHaveURL(/view=source/);expect(state.body).toContain('保存期间继续输入的末字');expect(state.writes).toHaveLength(2);expect(state.errors).toEqual([]);
+  await expect(page).toHaveURL(sourceURL);expect(state.body).toContain('保存期间继续输入的末字');expect(state.writes).toHaveLength(2);expect(state.errors).toEqual([]);
 });
 test('Markdown shortcuts create headings, math and code blocks',async({page})=>{
   const state=await fixture(page,'');const input=await edit(page);await input.click();
@@ -313,7 +315,7 @@ test('Backspace removes a lone empty code block and leaves the editor writable',
   await input.locator('.editor-code pre').click();await page.keyboard.press('Backspace');
   await expect(input.locator('.editor-code')).toHaveCount(0);
   await page.keyboard.insertText('继续写正文');await expect(input).toContainText('继续写正文');
-  await page.getByRole('button',{name:'完成',exact:true}).click();await expect(page).toHaveURL(/view=source/);
+  await page.getByRole('button',{name:'完成',exact:true}).click();await expect(page).toHaveURL(sourceURL);
   expect(state.body.trim()).toBe('继续写正文');expect(state.errors).toEqual([]);
 });
 test('clearing the first code block and pressing Backspace keeps the following paragraph',async({page})=>{
@@ -338,7 +340,7 @@ test('erasing the last code character syncs the empty block before Backspace rem
   await page.keyboard.press('Backspace');await expect(input.locator('.editor-code code')).toHaveText('');
   await expect.poll(()=>state.body.trim()).toBe('```\n```');
   await page.keyboard.press('Backspace');await expect(input.locator('.editor-code')).toHaveCount(0);
-  await page.getByRole('button',{name:'完成',exact:true}).click();await expect(page).toHaveURL(/view=source/);
+  await page.getByRole('button',{name:'完成',exact:true}).click();await expect(page).toHaveURL(sourceURL);
   expect(state.body.trim()).toBe('');await edit(page);await expect(input.locator('.editor-code')).toHaveCount(0);
   expect(state.errors).toEqual([]);
 });
@@ -355,7 +357,7 @@ for(const content of ['s','123','one\ntwo','中文'])test(`typing and erasing a 
   await expect(input.locator('.editor-code code')).toHaveText('');
   await page.keyboard.press('Backspace');await expect(input.locator('.editor-code')).toHaveCount(0);
   await page.keyboard.insertText('继续写正文');await page.getByRole('button',{name:'完成',exact:true}).click();
-  await expect(page).toHaveURL(/view=source/);expect(state.body.trim()).toBe('继续写正文');expect(state.errors).toEqual([]);
+  await expect(page).toHaveURL(sourceURL);expect(state.body.trim()).toBe('继续写正文');expect(state.errors).toEqual([]);
 });
 test('Backspace after toolbar insertion removes the code block',async({page})=>{
   await fixture(page,'');const input=await edit(page);await input.click();
@@ -366,7 +368,7 @@ test('Backspace after toolbar insertion removes the code block',async({page})=>{
 test('Enter in the code language field stays in the editor',async({page})=>{
   const state=await fixture(page,'```\nx\n```');await edit(page);
   await page.getByRole('textbox',{name:'代码语言'}).fill('python');await page.keyboard.press('Enter');
-  await expect(page).toHaveURL(/\/source-edit/);
+  await expect(page).toHaveURL('/doc/test01/edit');
   await expect(page.getByRole('textbox',{name:'代码语言'})).toHaveValue('python');
   await expect.poll(()=>state.body).toContain('```python');expect(state.errors).toEqual([]);
 });
@@ -374,7 +376,7 @@ for(const source of ['> 示例','- 示例','- [ ] 示例'])test(`clearing a text
   const state=await fixture(page,source);const input=await edit(page);
   await input.locator('p').click({clickCount:3});await page.keyboard.press('Backspace');
   await expect(input).not.toContainText('示例');await page.keyboard.press('Backspace');
-  await page.keyboard.insertText('新的正文');await page.getByRole('button',{name:'完成',exact:true}).click();await expect(page).toHaveURL(/view=source/);
+  await page.keyboard.insertText('新的正文');await page.getByRole('button',{name:'完成',exact:true}).click();await expect(page).toHaveURL(sourceURL);
   expect(state.body).toContain('新的正文');expect(state.body).not.toContain('示例');expect(state.errors).toEqual([]);
 });
 test('a table cell remains consistent after pressing Enter',async({page})=>{
@@ -396,7 +398,7 @@ test('task formatting preserves selected text and an empty task remains writable
   await expect(input.locator('.editor-task strong')).toHaveText('需要保留');
   expect(await page.evaluate(()=>getSelection()?.toString())).toBe('需要保留');await page.keyboard.press('Backspace');
   await expect(input).not.toContainText('需要保留');await page.keyboard.insertText('新的任务');
-  await page.getByRole('button',{name:'完成',exact:true}).click();await expect(page).toHaveURL(/view=source/);
+  await page.getByRole('button',{name:'完成',exact:true}).click();await expect(page).toHaveURL(sourceURL);
   expect(state.body).toContain('- [ ] **新的任务**');expect(state.errors).toEqual([]);
 });
 
@@ -417,14 +419,14 @@ test('the delete button removes its own code block and undo restores the latest 
   await page.getByRole('button',{name:'撤销',exact:true}).click();await expect(input.locator('.editor-code')).toHaveCount(2);
   await expect(page.getByRole('textbox',{name:'代码语言'}).nth(1)).toHaveValue('ts');
   await page.getByRole('button',{name:'重做',exact:true}).click();await expect(input.locator('.editor-code')).toHaveCount(1);
-  await page.getByRole('button',{name:'完成',exact:true}).click();await expect(page).toHaveURL(/view=source/);
+  await page.getByRole('button',{name:'完成',exact:true}).click();await expect(page).toHaveURL(sourceURL);
   expect(state.body).toContain('保留代码');expect(state.body).not.toContain('删除代码');expect(state.errors).toEqual([]);
 });
 test('deleting the last code block autosaves an empty existing note and stays deleted after reopening',async({page})=>{
   const state=await fixture(page,'```\n```');const input=await edit(page);
   await page.getByRole('button',{name:'删除代码块'}).click();await expect(input.locator('.editor-code')).toHaveCount(0);
   await expect.poll(()=>state.writes.length).toBe(1);expect(state.body.trim()).toBe('');
-  await page.getByRole('button',{name:'完成',exact:true}).click();await expect(page).toHaveURL(/view=source/);
+  await page.getByRole('button',{name:'完成',exact:true}).click();await expect(page).toHaveURL(sourceURL);
   await edit(page);await expect(input.locator('.editor-code')).toHaveCount(0);expect(state.writes).toHaveLength(1);expect(state.errors).toEqual([]);
 });
 test('deleting the only code block in a summary persists when closing immediately',async({page})=>{
@@ -548,7 +550,7 @@ test('in-place editing keeps incomplete source, undo history, and the latest inp
   await input.locator('.math-preview').click();const field=page.getByRole('textbox',{name:'原地编辑 Markdown'});
   await field.fill('$\\');await expect(field).toBeFocused();await expect.poll(()=>state.writes.length).toBe(1);
   await field.fill('$\\beta$');await page.getByRole('button',{name:'完成',exact:true}).click();
-  await expect(page).toHaveURL(/view=source/);expect(state.body).toContain('$\\beta$');
+  await expect(page).toHaveURL(sourceURL);expect(state.body).toContain('$\\beta$');
   await edit(page);await input.locator('.math-preview').click();await field.fill('$y$');await page.keyboard.press('Escape');
   await expect(field).toHaveCount(0);await page.getByRole('button',{name:'撤销',exact:true}).click();await page.getByRole('button',{name:'源码',exact:true}).click();
   await expect(input).toHaveValue(/\$\\beta\$/);expect(state.errors).toEqual([]);
@@ -675,15 +677,15 @@ test('recent reading notes open the full reading view without writing',async({pa
   const state=await fixture(page,'正文','## 我的理解\n\n内容');
   await page.route('**/api/summaries/recent',route=>route.fulfill({json:[{doc_id:'test01',excerpt:state.summary,updated_at:'2026-11-17T00:00:00Z'}]}));
   await page.goto('/annotations');
-  await page.getByRole('button',{name:'阅读笔记',exact:true}).click();await page.getByRole('link',{name:/打开阅读笔记/}).click();
-  await expect(page).toHaveURL(/view=reading-note/);await expect(page.locator('.reader .prose h2')).toHaveText('我的理解');
+  await page.getByRole('button',{name:'阅读笔记',exact:true}).click();await page.getByRole('link',{name:/阅读笔记.*测试笔记/}).click();
+  await expect(page).toHaveURL('/doc/test01/note');await expect(page.locator('.reader .prose h2')).toHaveText('我的理解');
   await expect(page.getByRole('dialog')).toHaveCount(0);await expect(page.locator('.toc-slot')).toContainText('我的理解');
   await page.getByRole('link',{name:'知识卡片',exact:true}).click();await expect(page.getByRole('link',{name:'知识卡片',exact:true})).toHaveClass('active');
   expect(state.writes).toHaveLength(0);expect(state.errors).toEqual([]);
 });
 test('old summary links open reading notes and edits finish in the reading view',async({page})=>{
   const state=await fixture(page,'正文','原总结');await page.goto('/doc/test01?summary=1');
-  await expect(page).toHaveURL(/view=reading-note/);await expect(page).not.toHaveURL(/summary=1/);
+  await expect(page).toHaveURL('/doc/test01/note');
   await page.getByRole('button',{name:'编辑阅读笔记'}).click();
   const editor=page.getByRole('region',{name:'编辑阅读笔记'});
   await editor.getByRole('button',{name:'源码',exact:true}).click();
@@ -730,7 +732,7 @@ test('reading-note view changes keep unsaved edits when leaving is cancelled',as
   await expect(page.getByRole('alert')).toContainText('自动保存失败');
   page.once('dialog',dialog=>dialog.dismiss());
   await page.getByRole('link',{name:'知识卡片',exact:true}).click();
-  await expect(page).toHaveURL(/view=reading-note/);
+  await expect(page).toHaveURL('/doc/test01/note');
   await expect(page.getByRole('textbox',{name:'阅读笔记正文',exact:true})).toHaveValue('尚未保存的阅读笔记');
   state.conflict=false;
   await page.getByRole('button',{name:'完成',exact:true}).click();
@@ -746,16 +748,17 @@ test('新建笔记仅恢复当前草稿的滚动位置',async({page})=>{
   await page.goto('/note-new');
   await page.getByLabel('标题（可选）').waitFor();
   await page.evaluate(content=>{
-    const draft={title:'长草稿',content};
+    const draft={title:'长草稿',content,collections:[]};
     sessionStorage.setItem('wiki.noteDraft',JSON.stringify({...draft,draftId:crypto.randomUUID(),saved:draft}));
   },body);
   await page.reload();
   const bold=page.getByRole('button',{name:'粗体',exact:true});
   await expect(bold).toBeEnabled();
-  const pageTop=()=>page.evaluate(()=>window.scrollY);
-  await page.evaluate(()=>new Promise<void>(resolve=>{
-    window.addEventListener('scroll',()=>resolve(),{once:true});
-    window.scrollTo(0,800);
+  const canvas=page.locator('.editor-scroll-body');
+  const pageTop=()=>canvas.evaluate(el=>el.scrollTop);
+  await canvas.evaluate(el=>new Promise<void>(resolve=>{
+    el.addEventListener('scroll',()=>resolve(),{once:true});
+    el.scrollTop=800;
   }));
   await expect.poll(pageTop).toBe(800);
   await page.reload();
@@ -781,7 +784,7 @@ test('阅读笔记整页和浮窗分别恢复自己的滚动位置',async({page}
   }}));
   await page.route('**/source/external/test/source.md',route=>route.fulfill({body:'快照正文',contentType:'text/plain'}));
   await page.goto('/doc/test01?view=reading-note');
-  const reader=page.getByRole('region',{name:'阅读区域'});
+  const reader=page.getByRole('region',{name:'阅读区域'}).locator('.editor-scroll-body');
   const editSummary=page.getByRole('button',{name:'编辑阅读笔记',exact:true});
   const bold=page.getByRole('button',{name:'粗体',exact:true});
   const scroll=(pane:typeof reader,top:number)=>pane.evaluate((element,value)=>new Promise<void>(resolve=>{
@@ -796,7 +799,7 @@ test('阅读笔记整页和浮窗分别恢复自己的滚动位置',async({page}
   await page.getByRole('link',{name:'原文快照',exact:true}).click();
   const trigger=page.getByRole('button',{name:'浮窗编辑阅读笔记'});
   const dialog=page.getByRole('dialog',{name:'阅读笔记浮窗'});
-  const windowPane=dialog.locator('.summary-window-body');
+  const windowPane=dialog.locator('.editor-scroll-body');
   const close=dialog.getByRole('button',{name:'保存并关闭',exact:true});
   await trigger.click();
   await expect(bold).toBeEnabled();
@@ -820,7 +823,13 @@ test('原文在编辑阅读笔记和刷新后恢复到原段落',async({page})=>
   await paragraph.evaluate(el=>el.scrollIntoView({block:'center',behavior:'instant'}));
   const offset=()=>paragraph.evaluate(el=>el.getBoundingClientRect().top);
   const before=await offset();
-  await page.getByRole('link',{name:'阅读笔记',exact:true}).click();
+  // 向下阅读会隐藏工具栏。先移到顶部唤出它，避免点击时浏览器滚动正文寻找链接。
+  const reader=page.getByRole('region',{name:'阅读区域'});
+  await expect(reader).toHaveClass(/chrome-hidden/);
+  await reader.hover({position:{x:240,y:16}});
+  const note=page.getByRole('link',{name:'阅读笔记',exact:true});
+  await expect(note).toBeInViewport({ratio:1});
+  await note.click();
   await page.getByRole('button',{name:'编辑阅读笔记'}).click();
   await page.getByRole('textbox',{name:'阅读笔记正文',exact:true}).fill('记下这一段');
   await finishEntry(page,'summary');
@@ -965,10 +974,10 @@ test('标题回车聚焦正文开头，支持 Ctrl+S 立即保存、Ctrl+Enter �
   await inplace.fill('$y$');
   await page.keyboard.press('ControlOrMeta+Enter');
   await expect(inplace).toHaveCount(0);
-  await expect(page).toHaveURL(/\/source-edit/);
+  await expect(page).toHaveURL('/doc/test01/edit');
   await input.locator('td p').click();
   await page.keyboard.press('ControlOrMeta+Enter');
-  await expect(page).toHaveURL(/view=source/);
+  await expect(page).toHaveURL(sourceURL);
   expect(state.body.trim()).toBe('$y$\n\n| 表头  |\n| --- |\n| 单元格 |');
 
   await page.goto('/note-new');
@@ -988,7 +997,7 @@ test('标题回车聚焦正文开头，支持 Ctrl+S 立即保存、Ctrl+Enter �
   await expect(page).toHaveURL(/\/note-new/);
 
   await page.keyboard.press('ControlOrMeta+Enter');
-  await expect(page).toHaveURL(/view=source/);
+  await expect(page).toHaveURL(sourceURL);
   expect(state.body).toContain('开头文字');
   expect(state.errors).toEqual([]);
 });
@@ -1052,10 +1061,10 @@ test('浮窗工具栏单行不折行、支持停靠到右侧并恢复浮动，�
   await expect(page.getByRole('button',{name:'放弃未保存修改'})).toHaveCount(0);
   page.once('dialog',d=>d.dismiss());
   await page.getByRole('button',{name:'返回'}).click();
-  await expect(page).toHaveURL(/\/source-edit/);
+  await expect(page).toHaveURL('/doc/note01/edit');
   page.once('dialog',d=>d.accept());
   await page.getByRole('button',{name:'返回'}).click();
-  await expect(page).toHaveURL(/view=source/);
+  await expect(page).toHaveURL('/doc/note01/source');
   expect(state.errors).toEqual([]);
 });
 
@@ -1078,7 +1087,7 @@ test('可视工具栏显示当前格式与激活态，表格内显示浮动表�
   await expect(page.getByRole('button',{name:'插入表格',exact:true})).toBeVisible();
   await expect(page.locator('.editor-menu').getByText('表格操作')).toHaveCount(0);
   await page.keyboard.press('Escape');
-  await expect(page).toHaveURL(/\/source-edit/); // 整页 Esc 只关闭菜单
+  await expect(page).toHaveURL('/doc/test01/edit'); // 整页 Esc 只关闭菜单
 
   // 进入表格显示浮动工具条，离开隐藏
   await expect(page.getByRole('toolbar',{name:'表格操作'})).toHaveCount(0);
@@ -1188,7 +1197,7 @@ test('自动重试 5xx 与版本冲突提供载入最新版本与复制我的内
 
   // 整页 Esc 不退出
   await page.keyboard.press('Escape');
-  await expect(page).toHaveURL(/\/source-edit/);
+  await expect(page).toHaveURL('/doc/test01/edit');
 
   // 409 版本冲突操作
   status409=true;

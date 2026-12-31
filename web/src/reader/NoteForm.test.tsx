@@ -22,8 +22,8 @@ it('saves a personal note and opens it in the notes list',async()=>{
   const [path,request]=fetch.mock.calls[0];expect(path).toBe('/api/notes');
   expect(JSON.parse(request.body)).toEqual({title:'自己的总结',content:'我对这个问题的理解',collections:['看山 Agent','dots'],draft_id:expect.any(String)});
   expect(sessionStorage.getItem('wiki.noteDraft')).toBeNull();
-  expect(location.pathname).toContain('/doc/abc123');
-  expect(location.search).toContain('type=user_note');
+  expect(location.pathname+location.search).toBe('/doc/abc123/source');
+  expect(history.state.twig).toMatchObject({type:'user_note',saved:'1'});
 });
 it('retains a failed draft and does not duplicate a saved record on refresh retry',async()=>{
   const fetch=vi.fn().mockResolvedValueOnce({ok:false,json:async()=>({error:'正在执行任务'})})
@@ -68,7 +68,7 @@ it('autosaves one record and flushes newer input before completing',async()=>{
   fireEvent.click(screen.getByText('完成'));
   expect(refresh).not.toHaveBeenCalled();
   await act(async()=>complete(response(created)));
-  await waitFor(()=>expect(location.search).toContain('view=source'));
+  await waitFor(()=>expect(location.pathname+location.search).toBe('/doc/abc123/source'));
   expect(fetch.mock.calls.map(([path])=>path)).toEqual(['/api/notes','/api/source']);
   expect(JSON.parse(fetch.mock.calls[1][1].body)).toEqual({doc_id:'abc123',title:created.title,body:'第二版',collections:[],revision:'r1'});
   expect(refresh).toHaveBeenCalledOnce();
@@ -122,7 +122,7 @@ it('waits for the first save before persisting an emptied draft and completing',
   expect(location.pathname+location.search).toBe('/note-new');
   expect(screen.queryByRole('alert')).toBeNull();
   await act(async()=>complete(response(created)));
-  await waitFor(()=>expect(location.search).toContain('view=source'));
+  await waitFor(()=>expect(location.pathname+location.search).toBe('/doc/abc123/source'));
   expect(fetch.mock.calls.map(([path])=>path)).toEqual(['/api/notes','/api/source']);
   expect(JSON.parse(fetch.mock.calls[1][1].body)).toMatchObject({doc_id:'abc123',body:'',revision:'r1'});
 });

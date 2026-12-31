@@ -53,7 +53,7 @@ it('switches between a note and a link in the same dialog without leaving the no
   expect(within(rail).queryByRole('button',{name:'分类目录'})).toBeNull();
   await userEvent.click(within(rail).getByRole('link',{name:'笔记'}));
   await screen.findByRole('heading',{name:'笔记',level:2});
-  expect(location.search).toContain('type=user_note');
+  expect(location.pathname+location.search).toBe('/notes');
   expect(within(rail).getByRole('link',{name:'笔记'}).getAttribute('aria-current')).toBe('page');
   expect(within(rail).getByRole('link',{name:'外部资料'}).getAttribute('aria-current')).toBeNull();
   const previous=location.href;
@@ -165,7 +165,7 @@ it('opens the accepted Wiki thread after a retry and keeps the regular project d
   state.active=['intake'];
   state.thread={id:'intake',turns:[]};
   await act(async()=>sendResolve(json({thread_id:'intake'})));
-  expect(location.pathname+location.search).toBe('/agent?thread=intake');
+  expect(location.pathname+location.search).toBe('/agent/intake');
   expect(screen.queryByRole('dialog')).toBeNull();
   await screen.findByText(/^已连接/);
   expect(screen.getByRole('link',{name:'返回 Wiki'}).getAttribute('href')).toBe('/');
@@ -186,7 +186,7 @@ it('reopens the accepted intake thread without resending when an editor blocked 
   await act(async()=>sendResolve(json({thread_id:'accepted'})));
   expect(location.pathname).toBe('/note-new');
   await userEvent.click(dialog.getByRole('button',{name:'打开会话'}));
-  expect(location.pathname+location.search).toBe('/agent?thread=accepted');
+  expect(location.pathname+location.search).toBe('/agent/accepted');
   expect(fetchMock.mock.calls.filter(([url])=>url==='/api/agent/send')).toHaveLength(1);
 });
 it('filters collections and topics in library and switches to another list from the rail',async()=>{
@@ -253,11 +253,13 @@ it('dismisses the list on selection, outside click and Escape, keeping its filte
   await userEvent.selectOptions(screen.getByRole('combobox',{name:'排列方式'}),'title');
   await userEvent.click(screen.getByRole('heading',{name:'测试笔记',level:3}));
   await screen.findByText('笔记卡片正文');
+  expect(location.pathname+location.search).toBe('/doc/abc123');
   expect(notes.getAttribute('aria-expanded')).toBe('false');
   await userEvent.click(screen.getByRole('link',{name:'原文'}));
   await screen.findByText('笔记原文正文');
   const reader=screen.getByRole('region',{name:'阅读区域'});
   reader.scrollTop=132;
+  expect(location.pathname+location.search).toBe('/doc/abc123/source');
   const reading=location.href;
   for(const dismiss of [
     ()=>userEvent.click(screen.getByRole('button',{name:'关闭列表浮层'})),
@@ -319,10 +321,10 @@ it('switches lists without replacing the document until a journal entry is chose
   expect(screen.getByRole('region',{name:'随笔列表'})).toBeTruthy();
   await userEvent.click(journal);
   expect(screen.queryByRole('region',{name:'随笔列表'})).toBeNull();
-  expect(location.search).toContain('doc=entry');
+  expect(location.pathname+location.search).toBe('/journal/entry');
 });
 it('returns to the previous Wiki document and view after collapsing the workbench sidebar',async()=>{
-  const path='/doc/abc123?view=source';
+  const path='/doc/abc123/source';
   history.replaceState(null,'',path);
   render(<App/>);
   await screen.findByText('笔记原文正文');
@@ -447,7 +449,7 @@ it('shows the sent message immediately and keeps it through new-thread navigatio
   expect(input.value).toBe('');
   expect(screen.queryByText('从一个问题开始')).toBeNull();
   await act(async()=>sendResolve(json({thread_id:'new-thread'})));
-  await waitFor(()=>expect(location.search).toContain('thread=new-thread'));
+  await waitFor(()=>expect(location.pathname+location.search).toBe('/agent/new-thread'));
   expect(document.querySelector('.agent-user-text')?.textContent).toBe('立即显示这条消息');
 });
 it('retains a failed message and restores its input for retry',async()=>{
@@ -585,7 +587,7 @@ it('allows renaming a running session but blocks archiving and deleting it',asyn
   expect(JSON.parse(calls[1][1].body)).toEqual({thread_id:'busy',action:'rename',title:'新名称'});
 });
 it('shows archived sessions separately and asks before deleting the current one',async()=>{
-  history.replaceState(null,'','/agent?thread=saved');
+  history.replaceState(null,'','/agent/saved');
   state.sessions=[{id:'saved',title:'留档',state:'completed',archived:true,updated_at:1}];
   render(<App/>);
   await screen.findByText('已归档会话');

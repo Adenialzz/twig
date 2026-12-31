@@ -5,7 +5,7 @@ import {Home} from './Home';
 import {createContext,Suspense,useEffect,useLayoutEffect,useRef,useState,type ReactNode} from 'react';
 import {createPortal,flushSync} from 'react-dom';
 import {CommandPalette} from '../CommandPalette';
-import {href,navigate,parseRoute} from '../route';
+import {href,navigate,parseRoute,replaceRoute} from '../route';
 import type {Library,Route} from '../types';
 
 type Tab={id:number;title?:string;route:Route;loaded?:boolean};
@@ -39,7 +39,7 @@ export function useListPosition(collapsed:boolean,doc:string|undefined,index:num
 function isDocument(route:Route){
   return !!(route.doc||route.path||(route.topic&&!route.list));
 }
-function sidebarFor({page,q,topic,collection,type,sort}:Route):Route{
+export function sidebarFor({page,q,topic,collection,type,sort}:Route):Route{
   return {page:page||'library',q,topic,collection,type,sort,list:'1'};
 }
 function restore(route:Route):State{
@@ -84,8 +84,8 @@ export function ReaderTabs({route,library,render,immersive,onSidebar,tabSlot,col
     setState({tabs,active,sidebar});
     // list=1 也用于延迟提交的搜索和筛选，不让它们重新打开已关闭的浮层。
     if(!reading&&!route.list)setCollapsed(false);
-    if(!reading&&selectedHref&&desktop){
-      history.replaceState(history.state,'',selectedHref);
+    if(!reading&&selected&&desktop){
+      replaceRoute(selected);
       window.dispatchEvent(new Event('reader-tab'));
     }
   },[href(route),desktop]);
@@ -122,7 +122,7 @@ export function ReaderTabs({route,library,render,immersive,onSidebar,tabSlot,col
     const target=next.find(t=>t.id===id);
     flushSync(()=>{
       setState({tabs:next,active:id,sidebar});
-      history.replaceState(history.state,'',href(target?.route||sidebar));
+      replaceRoute(target?.route||sidebar);
       window.dispatchEvent(new Event('reader-tab'));
     });
   }

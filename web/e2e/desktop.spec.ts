@@ -17,7 +17,7 @@ test('桌面端重开窗口恢复阅读标签，未保存的编辑阻止退出',
   await page.close();
   const next=await context.newPage();
   await next.goto('/');
-  await expect(next).toHaveURL(/doc\/test01\?view=source/);
+  await expect(next).toHaveURL('/doc/test01/source');
   await expect(next.getByText('重开后看到的正文')).toBeVisible();
   await next.evaluate(()=>window.dispatchEvent(new Event('wiki-desktop-search')));
   await expect(next.getByPlaceholder('搜索全库资料…')).toBeFocused();

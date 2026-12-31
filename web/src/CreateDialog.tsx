@@ -1,7 +1,7 @@
 import {lazy,Suspense,useLayoutEffect,useRef,useState} from 'react';
 import {api,errorMessage} from './api';
 import {Icon} from './Icon';
-import {navigate} from './route';
+import {currentRoute,navigate} from './route';
 import type {Library} from './types';
 
 const NoteForm=lazy(()=>import('./reader/NoteForm').then(module=>({default:module.NoteForm})));
@@ -33,7 +33,7 @@ export function CreateDialog({onClose,refresh,library}:{onClose:()=>void;refresh
   function openThread(id:string){
     navigate({page:'agent',thread:id});
     // 离开编辑页时可能被未保存的草稿拦住。重试跳转时不能再次提交。
-    if(location.pathname==='/agent')onClose();
+    if(currentRoute().thread===id)onClose();
     else setSubmitted(id);
   }
   async function submit(){

@@ -29,7 +29,7 @@ test('无阅读记录时首页展示最近更新，桌面和窄屏都能切换�
     await expect(main.getByRole('link',{name:'全部资料'})).toBeInViewport({ratio:1});
     expect(await main.evaluate(el=>el.scrollWidth<=el.clientWidth)).toBe(true);
     await main.getByRole('button',{name:'主题',exact:true}).click();
-    await expect(main.getByRole('link',{name:/自然语言处理/})).toHaveAttribute('href',/topic=nlp/);
+    await expect(main.getByRole('link',{name:/自然语言处理/})).toHaveAttribute('href','/topic/nlp');
     await expect(main.getByRole('link',{name:/分词实验/})).toHaveCount(0);
   }
 });
@@ -39,6 +39,31 @@ test('点击首页全部资料会展开桌面资料列表',async({page})=>{
   const list=page.getByRole('region',{name:'资料列表'});
   await expect(list.getByRole('link',{name:/分词实验/})).toBeVisible();
   await expect(list.getByRole('link',{name:/零散想法/})).toBeVisible();
+});
+
+test('窄屏打开资料使用短链接，浏览器后退和刷新后返回列表都保留筛选',async({page})=>{
+  await page.setViewportSize({width:390,height:820});
+  await page.goto('/library?type=user_note&topic=nlp&q=词典&sort=title&list=1');
+  const list=page.getByRole('region',{name:'资料列表'});
+  const result=list.getByRole('link',{name:/分词实验/});
+  const checkFilters=async()=>{
+    await expect(list.getByRole('heading',{level:2,name:/笔记/})).toBeVisible();
+    await expect(list.getByRole('searchbox')).toHaveValue('词典');
+    await expect(list.getByLabel('按主题筛选')).toHaveValue('nlp');
+    await expect(list.getByLabel('排列方式')).toHaveValue('title');
+    await expect(result).toHaveAttribute('href','/doc/read01');
+  };
+  await checkFilters();
+  await result.click();
+  await expect(page).toHaveURL('/doc/read01');
+  await page.goBack();
+  await checkFilters();
+  await page.goForward();
+  await expect(page).toHaveURL('/doc/read01');
+  await page.reload();
+  await expect(page.getByText('资料正文',{exact:true})).toBeVisible();
+  await page.getByRole('button',{name:'列表',exact:true}).click();
+  await checkFilters();
 });
 
 test('关闭最后一篇资料后，首页仍能反复打开全部资料并搜索',async({page})=>{

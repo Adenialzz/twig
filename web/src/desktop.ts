@@ -1,5 +1,5 @@
 import {storageKey as scopedKey} from './libraryScope';
-import {parseRoute,hasPendingEdits} from './route';
+import {href,parseRoute,hasPendingEdits} from './route';
 import type {Draft} from './types';
 
 declare global {
@@ -23,7 +23,7 @@ export function lastRoute(section:Section){
     const route=parseRoute(path);
     if(!route||(route.page==='agent')!==(section==='agent'))return fallback;
     if(route.mode==='new'||['note-new','source-edit'].includes(route.page||''))return fallback;
-    return path;
+    return href(route);
   }catch{return fallback;}
 }
 

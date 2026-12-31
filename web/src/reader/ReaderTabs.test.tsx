@@ -67,7 +67,7 @@ it('restores tabs on remount and closes the selected reference',()=>{
   expect(screen.getAllByRole('tab')).toHaveLength(2);
   fireEvent.keyDown(window,{altKey:true,code:'KeyW'});
   expect(screen.getAllByRole('tab')).toHaveLength(1);
-  expect(location.search).toContain('view=source');
+  expect(location.pathname+location.search).toBe('/doc/abc123/source');
 });
 
 it('opens journal links in the workspace and saves a background draft before closing',async()=>{
@@ -95,7 +95,7 @@ it('opens journal links in the workspace and saves a background draft before clo
   fireEvent.click(screen.getByRole('button',{name:'关闭 随笔 · 甲随笔'}));
   await waitFor(()=>expect(screen.getAllByRole('tab')).toHaveLength(2));
   expect(requests).toHaveBeenCalledWith('/api/journal',expect.objectContaining({method:'POST',body:expect.stringContaining('随笔草稿')}));
-  expect(location.search).toContain('view=source');
+  expect(location.pathname+location.search).toBe('/doc/abc123/source');
 });
 
 it('keeps one sidebar and preserves its filters across tab changes and closing the last document',async()=>{
@@ -123,7 +123,7 @@ it('keeps one sidebar and preserves its filters across tab changes and closing t
   expect(screen.getByRole('button',{name:'最近阅读',pressed:true})).toBeTruthy();
   fireEvent.click(screen.getByRole('button',{name:'待整理'}));
   expect(screen.queryByRole('region',{name:'资料列表'})).toBeNull();
-  expect(location.pathname).toBe('/library');
+  expect(location.pathname+location.search).toBe('/articles');
   toggleList();
   expect(screen.getByRole('heading',{name:'专题文章',level:2})).toBeTruthy();
   expect(screen.getByRole('searchbox',{name:'搜索知识库'})).not.toBe(search);

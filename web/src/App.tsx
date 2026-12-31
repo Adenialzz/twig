@@ -4,7 +4,7 @@ import {ReaderTabs} from './reader/ReaderTabs';
 import {lazy,Suspense,useCallback,useEffect,useRef,useState,type ReactNode} from 'react';
 import {api,errorMessage,isAbort} from './api';
 import {buildLibrary,typeFilters} from './library';
-import {href,navigate,useRoute} from './route';
+import {currentRoute,href,navigate,useRoute} from './route';
 import {CreateDialog} from './CreateDialog';
 import {Home} from './reader/Home';
 import {LibraryPage} from './reader/Reader';
@@ -48,8 +48,8 @@ function AgentRoute({library, route, refresh, store, wikiLink, headerActions}: {
   }
   const onDeleted=useCallback((id:string)=>{
     store.delete(id);
-    const params=new URLSearchParams(location.search);
-    if(location.pathname==='/agent'&&params.get('thread')===id)navigate({page:'agent'},true);
+    const current=currentRoute();
+    if(current.page==='agent'&&current.thread===id)navigate({page:'agent'},true);
   },[store]);
   return <AgentPage onDeleted={onDeleted} onProject={selectProject} library={library} route={route} draft={draft} onDraft={updateDraft} onAccepted={acceptMessage} refresh={refresh} wikiLink={wikiLink} headerActions={headerActions}/>;
 }
