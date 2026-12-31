@@ -155,7 +155,7 @@ export function NoteForm({refresh,library,docId,route,quick}: {refresh:()=>Promi
     if(!editing)sessionStorage.removeItem(draftKey);
     if(quick){quick.onClose();return;}
     const id=note.current?.doc_id;
-    navigate(id?{...(editing?route:{}),page:'library',doc:id,view:'source',saved:showSaved?'1':'',...(!editing?{type:'user_note'}:{})}:{page:'library'});
+    navigate(id?{doc:id,view:'source',saved:showSaved?'1':undefined,type:editing?undefined:'user_note'}:{page:'library'});
   }
   async function finish(){
     if(completing.current||!ready||(quick&&!form.current.content.trim()))return;

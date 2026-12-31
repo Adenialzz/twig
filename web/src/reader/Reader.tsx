@@ -5,7 +5,7 @@ import {ReadingShell} from './ReadingShell';
 import {loadBilingualMode, saveBilingualMode, type BilingualMode} from './bilingual';
 import {useContext, useEffect, useMemo, useRef, useState, type CSSProperties} from 'react';
 import {bodyText,byLatestUpdate,colors,date,fileURL,label,resourceTypeNames,typeFilters,matchesType} from '../library';
-import {href,navigate} from '../route';
+import {href,isReading,navigate} from '../route';
 import {useReadingPosition} from './useReadingPosition';
 import {useReadingChrome} from './useReadingChrome';
 import {Markdown} from '../Markdown';
@@ -19,7 +19,7 @@ import type {Library, Route, TopicView} from '../types';
 
 const topicStyle=(library:Library,slug:string)=>({'--topic-color':colors[library.topics.findIndex(t=>t.slug===slug)%colors.length]}) as CSSProperties;
 function TopicChip({library,slug}: {library:Library;slug:string}) {
-  return <a className="topic-chip" style={topicStyle(library,slug)} href={href({page:'library',topic:slug})}>{library.topics.find(t=>t.slug===slug)?.name || slug}</a>;
+  return <a className="topic-chip" style={topicStyle(library,slug)} href={href({page:'topic',topic:slug})}>{library.topics.find(t=>t.slug===slug)?.name || slug}</a>;
 }
 const LIST_BATCH = 80;
 export function LibraryPage({library,libraryVersion=0,route,onDocumentUpdated,immersive=false,onImmersiveChange,onChromeHiddenChange}: {library:Library;libraryVersion?:number;route:Route;onDocumentUpdated?:(docId:string, updatedAt:string)=>void;immersive?:boolean;onImmersiveChange?:(value:boolean)=>void;onChromeHiddenChange?:(hidden:boolean)=>void}) {
@@ -29,7 +29,7 @@ export function LibraryPage({library,libraryVersion=0,route,onDocumentUpdated,im
   const listCollapsed=workspace?.collapsed??localCollapsed;
   const setListCollapsed=workspace?.setCollapsed??setLocalCollapsed;
   const topic=library.topics.find(t=>t.slug===route.topic);
-  const guideSelected=workspace?workspace.selectedTopic===route.topic:!route.doc&&!route.path&&!route.list;
+  const guideSelected=workspace?workspace.selectedTopic===route.topic:route.page==='topic';
   const title=topic?.name || route.collection || (route.type && typeFilters[route.type]) || '全部资料';
   const query=(route.q||'').trim(),search=useSearch(library,route);
   const hits=useMemo(()=>new Map(search.hits.map((hit,i)=>[hit.doc_id,{...hit,rank:i}])),[search.hits]);
@@ -44,7 +44,8 @@ export function LibraryPage({library,libraryVersion=0,route,onDocumentUpdated,im
       if(sort==='title')return byTitle;
       return b.ingested_at.localeCompare(a.ingested_at)||byTitle;
     }),[library.documents,route.topic,route.collection,route.type,query,hits,sort]);
-  const reading=route.doc || route.path || (topic && !route.list);
+  const reading=isReading(route);
+  const filter=workspace?.filter??navigate;
   const filters=sidebarFor(route);
   const index=results.findIndex(doc=>doc.doc_id===route.doc);
   const prev=index>0?results[index-1]:undefined,next=reading&&index>=0?results[index+1]:undefined;
@@ -67,26 +68,26 @@ export function LibraryPage({library,libraryVersion=0,route,onDocumentUpdated,im
   const externalScope=route.type==='external_resource'||(route.type||'').startsWith('resource:');
   const singleTypeScope=route.type==='user_note'||route.type==='article';
   const scopeText=[topic?.name, route.collection, route.type && typeFilters[route.type]].filter(Boolean).join(' · ');
-  const searchAll=()=>navigate({page:'library',q:route.q,list:'1'},true);
+  const searchAll=()=>filter({page:'library',q:route.q},true);
   const directory=(
       <section ref={list} className="document-list" id={workspace?'reader-list':undefined} hidden={workspace?.collapsed} aria-label="资料列表">
         <header className="list-head">
           <div className="list-label"><h2>{route.q?(scopeText?`在「${scopeText}」中搜索`:'匹配资料'):title}</h2><span className="list-count">{results.length} 篇</span>{(route.type==='user_note'||route.collection)&&<a className="icon-button" aria-label="记一篇笔记" title="记一篇笔记" href={href({page:'note-new',...(route.collection?{collection:route.collection}:{})})}><Icon name="plus"/></a>}{!workspace&&<button className="icon-button desktop-list-toggle" aria-label="收起资料列表" title="收起资料列表（]）" onClick={()=>setListCollapsed(true)}><Icon name="sidebar"/></button>}</div>
-          <Search key={href({...filters,q:'',sort:''})} value={route.q} onSearch={q=>navigate({...filters,q,sort:''},true)}/>
+          <Search key={href({...filters,q:'',sort:''})} value={route.q} onSearch={q=>filter({...filters,q,sort:''},true)}/>
           {query&&scopeText&&<div className="search-scope"><span>仅搜「{scopeText}」</span><button type="button" className="text-link" onClick={searchAll}>改搜全库</button></div>}
           <div className="list-filters">
-            <select aria-label="按主题筛选" value={route.topic || ''} onChange={event=>navigate({...filters,topic:event.target.value})}><option value="">全部主题</option>{library.topics.map(t=><option key={t.slug} value={t.slug}>{t.name}</option>)}</select>
-            {!singleTypeScope&&<select aria-label="按资料集筛选" value={route.collection || ''} onChange={event=>navigate({...filters,collection:event.target.value})}><option value="">全部资料集</option>{library.collections.map(collection=><option key={collection.name} value={collection.name}>{collection.name}</option>)}</select>}
-            {externalScope ? <select aria-label="按资料类型筛选" value={route.type || 'external_resource'} onChange={event=>navigate({...filters,type:event.target.value})}><option value="external_resource">全部外部资料</option>{Object.entries(resourceTypeNames).map(([kind,name])=><option key={kind} value={`resource:${kind}`}>{name}</option>)}</select>
-              : !singleTypeScope && <select aria-label="按资料类型筛选" value={route.type || ''} onChange={event=>navigate({...filters,type:event.target.value})}><option value="">全部类型</option>{Object.entries(typeFilters).map(([value,name])=><option key={value} value={value}>{name}</option>)}</select>}
-            <select aria-label="排列方式" value={sort} onChange={event=>navigate({...filters,sort:event.target.value})}>{query&&<option value="relevance">相关度</option>}<option value="recent">最近收录</option><option value="updated">最近更新</option><option value="title">标题排序</option></select>
+            <select aria-label="按主题筛选" value={route.topic || ''} onChange={event=>filter({...filters,topic:event.target.value})}><option value="">全部主题</option>{library.topics.map(t=><option key={t.slug} value={t.slug}>{t.name}</option>)}</select>
+            {!singleTypeScope&&<select aria-label="按资料集筛选" value={route.collection || ''} onChange={event=>filter({...filters,collection:event.target.value})}><option value="">全部资料集</option>{library.collections.map(collection=><option key={collection.name} value={collection.name}>{collection.name}</option>)}</select>}
+            {externalScope ? <select aria-label="按资料类型筛选" value={route.type || 'external_resource'} onChange={event=>filter({...filters,type:event.target.value})}><option value="external_resource">全部外部资料</option>{Object.entries(resourceTypeNames).map(([kind,name])=><option key={kind} value={`resource:${kind}`}>{name}</option>)}</select>
+              : !singleTypeScope && <select aria-label="按资料类型筛选" value={route.type || ''} onChange={event=>filter({...filters,type:event.target.value})}><option value="">全部类型</option>{Object.entries(typeFilters).map(([value,name])=><option key={value} value={value}>{name}</option>)}</select>}
+            <select aria-label="排列方式" value={sort} onChange={event=>filter({...filters,sort:event.target.value})}>{query&&<option value="relevance">相关度</option>}<option value="recent">最近收录</option><option value="updated">最近更新</option><option value="title">标题排序</option></select>
           </div>
         </header>
         <div id={active?'document-directory':undefined} onScroll={event=>{
           const el=event.currentTarget;
           if(visibleCount<results.length && el.scrollTop+el.clientHeight>=el.scrollHeight-240)setVisibleCount(c=>c+LIST_BATCH);
         }}>
-          {topic && !route.q && !route.type && <a className={'document-item topic-guide'+(guideSelected?' active':'')} aria-current={guideSelected?'page':undefined} style={topicStyle(library,topic.slug)} href={href({page:'library',topic:topic.slug})}><div className="kicker">主题脉络</div><h3>{topic.name}</h3><p>串联本主题的方法、区别与适用边界。</p></a>}
+          {topic && !route.q && !route.type && <a className={'document-item topic-guide'+(guideSelected?' active':'')} aria-current={guideSelected?'page':undefined} style={topicStyle(library,topic.slug)} href={href({page:'topic',topic:topic.slug})}><div className="kicker">主题脉络</div><h3>{topic.name}</h3><p>串联本主题的方法、区别与适用边界。</p></a>}
           {visibleResults.map(doc=>{
             const hit=query?hits.get(doc.doc_id):undefined;
             const preview=hit?.snippet??doc.summary.replace(/^正文预览（待整理）：\s*/, '');
@@ -99,12 +100,12 @@ export function LibraryPage({library,libraryVersion=0,route,onDocumentUpdated,im
           {visibleCount<results.length&&<button className="ghost-button list-more" onClick={()=>setVisibleCount(c=>c+LIST_BATCH)}>显示更多（剩余 {results.length-visibleCount} 篇）</button>}
           {search.loading&&<div className="loading" role="status">正在搜索…</div>}
           {search.error&&<div className="empty error" role="alert">搜索失败：{search.error}</div>}
-          {!search.loading&&!search.error&&!results.length && <div className="empty"><h2>没有找到资料</h2>{query&&scopeText ? <><p>当前仅在「{scopeText}」中搜索。</p><button onClick={searchAll}>在全部资料中搜索</button></> : <><p>试试更短的关键词，<br/>或调整资料集、主题与类型筛选。</p><button onClick={()=>navigate({page:'library'})}>清除筛选</button></>}</div>}
+          {!search.loading&&!search.error&&!results.length && <div className="empty"><h2>没有找到资料</h2>{query&&scopeText ? <><p>当前仅在「{scopeText}」中搜索。</p><button onClick={searchAll}>在全部资料中搜索</button></> : <><p>试试更短的关键词，<br/>或调整资料集、主题与类型筛选。</p><button onClick={()=>filter({page:'library'})}>清除筛选</button></>}</div>}
         </div>
       </section>
   );
   const pane=(route:Route,active:boolean)=>
-    <Reader key={route.doc||route.path||route.topic} onBack={()=>navigate(filters)} library={library} libraryVersion={libraryVersion} route={route} active={active} topic={library.topics.find(t=>t.slug===route.topic)} listCollapsed={!workspace&&listCollapsed} onExpandList={()=>setListCollapsed(false)} onDocumentUpdated={onDocumentUpdated} immersive={immersive} onImmersiveChange={onImmersiveChange} onChromeHiddenChange={onChromeHiddenChange}/>;
+    <Reader key={route.doc||route.path||route.topic} onBack={()=>navigate(filters)} library={library} libraryVersion={libraryVersion} route={route} active={active} topic={route.page==='topic'?library.topics.find(t=>t.slug===route.topic):undefined} listCollapsed={!workspace&&listCollapsed} onExpandList={()=>setListCollapsed(false)} onDocumentUpdated={onDocumentUpdated} immersive={immersive} onImmersiveChange={onImmersiveChange} onChromeHiddenChange={onChromeHiddenChange}/>;
   if(workspace)return <>{active&&directory}{workspace.panels(pane)}</>;
   return <div className={'library'+(reading?' has-reading':'')+(listCollapsed?' list-collapsed':'')+(immersive?' immersive':'')}>
     <div className="reading-layout">
@@ -114,14 +115,13 @@ export function LibraryPage({library,libraryVersion=0,route,onDocumentUpdated,im
   </div>;
 }
 function Reader({active,onBack,library,libraryVersion=0,route,topic,listCollapsed,onExpandList,onDocumentUpdated,immersive=false,onImmersiveChange,onChromeHiddenChange}: {active:boolean;onBack:()=>void;library:Library;libraryVersion?:number;route:Route;topic?:TopicView;listCollapsed?:boolean;onExpandList?:()=>void;onDocumentUpdated?:(docId:string, updatedAt:string)=>void;immersive?:boolean;onImmersiveChange?:(value:boolean)=>void;onChromeHiddenChange?:(hidden:boolean)=>void}) {
-  const readingNote=route.view==='reading-note'||route.summary==='1';
-  useEffect(()=>{if(route.summary==='1'){const {summary:_,...rest}=route;navigate({...rest,view:'reading-note'},true);}},[route.summary]);
+  const readingNote=route.view==='reading-note';
   const doc=library.documents.find(d=>d.doc_id===route.doc),translated=route.view==='translation',source=route.view==='source'||translated;
   const readView=readingNote?'reading-note':translated?'translation':source?'source':'';
   useEffect(()=>{if(active&&doc)recordRead(doc.doc_id,readView);},[active,doc?.doc_id,readView]);
   const snapshot=doc && library.snapshots[doc.doc_id];
   const path=readingNote ? undefined : doc ? source ? doc.doc_type==='external_resource' ? translated ? snapshot?.translation?.path : snapshot?.path : doc.source : library.cards[doc.doc_id]
-    : route.path || (topic && !route.list ? `wiki/topics/${topic.slug}.md` : undefined);
+    : route.path || (topic ? `wiki/topics/${topic.slug}.md` : undefined);
   const annotationKey=doc?`doc:${doc.doc_id}:${translated?"translation":source?"source":"card"}`:`path:${path}`;
   const [loaded,setLoaded]=useState<{path:string;text?:string;error?:string}>();
   const [sourceLoaded,setSourceLoaded]=useState<{path:string;text?:string}>();
@@ -156,7 +156,7 @@ function Reader({active,onBack,library,libraryVersion=0,route,topic,listCollapse
     ? {text:bodyText(sourceLoaded.text,false),path:bilingualSourcePath} : undefined,[bilingualSourcePath,sourceLoaded]);
   const selectBilingualMode=(mode:BilingualMode)=>{setBilingualMode(mode);saveBilingualMode(mode);};
   const error=route.doc&&!doc?'这篇资料不在当前索引中，可能已被移除。':loaded?.path===path?loaded?.error:undefined;
-  const title=doc?.title || (route.path ? route.path.split('/').pop()!.replace(/\.md$/,'') : topic&&!route.list?topic.name:undefined);
+  const title=doc?.title || (route.path ? route.path.split('/').pop()!.replace(/\.md$/,'') : topic?.name);
   useEffect(()=>{if(active&&title)document.title=`${title} · twig`;},[active,title]);
   useEffect(()=>{
     const pane=reader.current,el=bar.current;

@@ -39,7 +39,7 @@ const HomeList=memo(function HomeList({library,onShowList}:HomeProps){
   const [view,setView]=useState<View>(()=>reads.length?'最近阅读':'最近更新');
   const [expanded,setExpanded]=useState(false);
   const limit=expanded?undefined:previewCount;
-  const all=href({page:'library',sort:'updated'});
+  const all=href({page:'library'});
   const pending=view==='待整理'?documents.filter(doc=>doc.doc_type==='user_note'&&pendingReason(doc))
     .sort((a,b)=>Date.parse(b.ingested_at)-Date.parse(a.ingested_at)):[];
   const count={'最近阅读':reads.length,'最近更新':documents.length,'待整理':pending.length,'主题':topics.length}[view];
@@ -76,7 +76,7 @@ const HomeList=memo(function HomeList({library,onShowList}:HomeProps){
           </a>);
       case '主题':
         return [...topics].sort((a,b)=>b.count-a.count||a.name.localeCompare(b.name,'zh-CN')).slice(0,limit).map(topic=>
-          <a className="home-row" key={topic.slug} href={href({page:'library',topic:topic.slug})} title={topicDetail(topic.description)}>
+          <a className="home-row" key={topic.slug} href={href({page:'topic',topic:topic.slug})} title={topicDetail(topic.description)}>
             <Icon name="collection"/><span className="home-title">{topic.name}</span>
             <span className="home-meta">{topic.count} 篇</span>
           </a>);
@@ -99,7 +99,7 @@ const HomeList=memo(function HomeList({library,onShowList}:HomeProps){
 export function Home({library,onShowList}:HomeProps){
   const [query,setQuery]=useState('');
   const {hits,loading,error}=useSearch(library,{q:query});
-  const results={page:'library',q:query,list:'1'};
+  const results={page:'library',q:query};
   return <div className="home">
     <h1 aria-label="知识总览"><BrandMark/></h1>
     <Search home onSearch={text=>setQuery(text.trim())} onSubmit={text=>{

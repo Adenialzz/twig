@@ -43,7 +43,7 @@ export function CommandPalette({library, onClose,onSelect=navigate}: {library: L
       return doc ? [{key: doc.doc_id, title: doc.title, detail: label(doc), snippet: hit.snippet, highlights: hit.highlights, route: {doc: doc.doc_id}, icon: 'file' as const}] : [];
     });
     if (search.hits.length > 12) {
-      items.push({key: 'view-all', title: `查看全部 ${search.hits.length} 条匹配结果`, route: {page: 'library', q: query, list: '1'}, icon: 'search'});
+      items.push({key: 'view-all', title: `查看全部 ${search.hits.length} 条匹配结果`, route: {page: 'library', q: query}, icon: 'search'});
     }
     return items;
   }, [query, search.hits, documents]);

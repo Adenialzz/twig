@@ -86,10 +86,10 @@ test('embeds receive the latest sibling state and track reader appearance withou
   await expect(result.locator('output')).toHaveText('control 6');
 });
 
-test('旧书签跳转后支持刷新、后退和前进',async({page})=>{
+test('资料短链接支持刷新、后退和前进',async({page})=>{
   await page.route('**/wiki/cards/test01-test.md',route=>route.fulfill({body:'路由测试正文'}));
-  await page.goto('/web/index.html#doc=test01');
-  await expect(page).toHaveURL(/\/doc\/test01$/);
+  await page.goto('/doc/test01');
+  await expect(page.getByText('路由测试正文',{exact:true})).toBeVisible();
   await page.reload();
   await expect(page.getByText('路由测试正文',{exact:true})).toBeVisible();
   await page.getByRole('link',{name:'知识总览'}).click();

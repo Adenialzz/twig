@@ -13,7 +13,7 @@ beforeEach(()=>{
   sessionStorage.clear();
   localStorage.setItem('wiki.editorMode','source');
   state=structuredClone(agentState);
-  history.replaceState(null,'','/agent?mode=query');
+  history.replaceState(null,'','/agent');
   Element.prototype.scrollIntoView=vi.fn();Element.prototype.scrollTo=vi.fn();
   fetchMock=vi.fn((url:string,options?:RequestInit)=>{
     if(url==='/api/agent/skills')return Promise.resolve(json({skills:[],errors:[]}));
@@ -213,7 +213,7 @@ it('filters collections and topics in library and switches to another list from 
   await screen.findByRole('heading',{name:'外部资料',level:2});
 });
 it('toggles the list from the rail and keyboard without a duplicate header button',async()=>{
-  history.replaceState(null,'','/library?type=user_note');
+  history.replaceState(null,'','/notes');
   localStorage.setItem('sspace.listCollapsed','true');
   render(<App/>);
   const rail=within(await screen.findByRole('navigation',{name:'快捷导航'}));
@@ -246,7 +246,7 @@ it('toggles the list from the rail and keyboard without a duplicate header butto
   expect(screen.getByRole('region',{name:'资料列表'})).toBeTruthy();
 });
 it('dismisses the list on selection, outside click and Escape, keeping its filters and reading position',async()=>{
-  history.replaceState(null,'','/library?type=user_note');
+  history.replaceState(null,'','/notes');
   render(<App/>);
   const notes=await screen.findByRole('link',{name:'笔记'});
   await userEvent.selectOptions(screen.getByRole('combobox',{name:'按主题筛选'}),'agent');
@@ -280,10 +280,15 @@ it('dismisses the list on selection, outside click and Escape, keeping its filte
     expect(reader.scrollTop).toBe(132);
   }
 });
-it('opens search with /, lets the user type ] and keeps the drawer dismissed after a delayed search',async()=>{
-  history.replaceState(null,'','/doc/abc123?type=user_note');
+async function openNoteFromList(){
+  history.replaceState(null,'','/notes');
   render(<App/>);
+  await userEvent.click(await screen.findByRole('heading',{name:'测试笔记',level:3}));
   await screen.findByText('笔记卡片正文');
+  expect(location.pathname+location.search).toBe('/doc/abc123');
+}
+it('opens search with /, lets the user type ] and keeps the drawer dismissed after a delayed search',async()=>{
+  await openNoteFromList();
   await userEvent.keyboard('/');
   const search=await screen.findByRole('searchbox',{name:'搜索知识库'});
   await waitFor(()=>expect(document.activeElement).toBe(search));
@@ -298,9 +303,7 @@ it('opens search with /, lets the user type ] and keeps the drawer dismissed aft
   expect(screen.getByRole('searchbox',{name:'搜索知识库'})).toHaveProperty('value',']');
 });
 it('switches lists without replacing the document until a journal entry is chosen',async()=>{
-  history.replaceState(null,'','/doc/abc123?type=user_note');
-  render(<App/>);
-  await screen.findByText('笔记卡片正文');
+  await openNoteFromList();
   expect(screen.queryByRole('region',{name:'资料列表'})).toBeNull();
   const notes=screen.getByRole('link',{name:'笔记'});
   const journal=screen.getByRole('link',{name:'随笔'});
@@ -360,8 +363,8 @@ it('does not send duplicate turns and does not redirect when send finishes after
   expect(location.pathname+location.search).toBe('/');
   expect(screen.getByRole('heading',{name:'知识总览'})).toBeTruthy();
 });
-it('uses one entry and sends followup tasks on an existing conversation without a mode',async()=>{
-  history.replaceState(null,'','/agent?mode=lint&thread=existing');
+it('uses one workbench entry and sends follow-up tasks in the existing conversation',async()=>{
+  history.replaceState(null,'','/agent/existing');
   state.sessions=[{id:'existing',title:'之前的核验',state:'completed',updated_at:1}];
   state.thread={id:'existing',turns:[]};
   render(<App/>);await screen.findByText(/^已连接/);
@@ -378,7 +381,7 @@ it('uses one entry and sends followup tasks on an existing conversation without 
   await act(async()=>sendResolve(json({thread_id:'existing'})));
 });
 it('directs waiting users to the question form instead of a second message',async()=>{
-  history.replaceState(null,'','/agent?thread=existing');
+  history.replaceState(null,'','/agent/existing');
   state.active=['existing'];
   state.sessions=[{id:'existing',title:'正在处理',state:'waiting',updated_at:1}];
   state.requests=[{id:7,method:'item/tool/requestUserInput',params:{threadId:'existing',questions:[{id:'scope',question:'处理哪些资料？'}]}}];
@@ -419,7 +422,7 @@ it('sends selected model and Fast, and disables Fast for unsupported models',asy
   await act(async()=>sendResolve(json({thread_id:'new-thread'})));
 });
 it('restores model and Fast from an existing conversation',async()=>{
-  history.replaceState(null,'','/agent?thread=existing');
+  history.replaceState(null,'','/agent/existing');
   state.sessions=[{id:'existing',title:'之前的会话',state:'completed',updated_at:1,model:'test-model',service_tier:'priority'}];
   render(<App/>);await screen.findByText(/^已连接/);
   await screen.findByRole('option',{name:'Other Model'});
@@ -433,7 +436,7 @@ it('restores model and Fast from an existing conversation',async()=>{
 });
 
 it('keeps a standard historical session standard when the global default is Fast',async()=>{
-  history.replaceState(null,'','/agent?thread=existing');
+  history.replaceState(null,'','/agent/existing');
   state.service_tier='priority';
   state.sessions=[{id:'existing',title:'普通会话',state:'completed',updated_at:1,model:'test-model',service_tier:null}];
   render(<App/>);await screen.findByText(/^已连接/);
@@ -464,7 +467,7 @@ it('retains a failed message and restores its input for retry',async()=>{
   expect(document.querySelectorAll('.agent-user-text')).toHaveLength(1);
 });
 it('reconciles the optimistic bubble with a new turn even when an earlier message has identical text',async()=>{
-  history.replaceState(null,'','/agent?thread=existing');
+  history.replaceState(null,'','/agent/existing');
   const user={id:'old-user',type:'userMessage' as const,content:[{type:'text',text:'继续'}]};
   state.sessions=[{id:'existing',title:'之前的会话',state:'completed',updated_at:1}];
   state.thread={id:'existing',turns:[{id:'old',status:'completed',items:[user]}]};
@@ -520,7 +523,7 @@ it('starts DSH while another session runs and Codex is offline',async()=>{
   expect(JSON.parse(call[1].body)).toEqual({runtime:'dsh',model:'pro',effort:'max',text:'新问题'});
 });
 it('opens a saved agy session without starting Codex',async()=>{
-  history.replaceState(null,'','/agent?thread=other');
+  history.replaceState(null,'','/agent/other');
   state.connected=false;
   state.sessions=[{id:'other',runtime:'agy',title:'原会话',state:'completed',updated_at:1}];
   render(<App/>);

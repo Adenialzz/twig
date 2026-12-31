@@ -647,18 +647,20 @@ class HTTPTests(unittest.TestCase):
         index = self.request("GET", "/web/index.html")
         self.assertEqual(index[0], 200)
         for path in (
-            "/", "/agent?thread=1", "/graph", "/doc/abc123?view=source", "/journal?doc=123",
-            "/library", "/annotations", "/source-edit?doc=abc123", "/note-new",
+            "/", "/agent", "/graph", "/journal", "/library?topic=agent",
+            "/library", "/annotations", "/note-new",
             "/doc/Abc_1-2", "/doc/a/source?anchor=intro", "/doc/a/zh", "/doc/a/note", "/doc/a/edit",
-            "/topic/ai-agents", "/journal/entry-1", "/agent/thread_1", "/notes", "/articles", "/resources",
+            "/topic/ai-agents", "/topic/%E4%B8%BB%E9%A2%98%20v1.2", "/journal/entry-1", "/agent/thread_1",
+            "/notes", "/articles", "/resources",
             "/resources/paper", "/resources/article", "/resources/docs", "/resources/product", "/resources/git_repo",
         ):
             with self.subTest(path=path):
                 self.assertEqual(self.request("GET", path), index)
                 self.assertEqual(self.request("HEAD", path), (200, b""))
         for path in (
-            "/unknown", "/api/unknown", "/doc/a/b", "/doc/a/source/extra", "/doc/a.md", "/doc//note",
-            "/topic/a%2Fb", "/journal/entry.md", "/agent/a/b", "/resources/unknown", "/resources/paper/edit",
+            "/unknown", "/api/unknown", "/source-edit?doc=abc123", "/doc/a/b", "/doc/a/source/extra", "/doc/a.md", "/doc//note",
+            "/topic/a%2Fb", "/topic/a%5Cb", "/topic/a/b", "/topic/%FF", "/journal/entry.md", "/agent/a/b",
+            "/resources/unknown", "/resources/paper/edit",
         ):
             with self.subTest(path=path):
                 self.assertEqual(self.request("GET", path)[0], 404)

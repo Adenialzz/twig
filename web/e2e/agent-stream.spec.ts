@@ -11,7 +11,6 @@ test('Web 与桌面模式通过真实 Python SSE 同步正文和会话名',async
   const pages=await Promise.all([browser.newPage(),browser.newPage()]);
   try{
     const [url]=await Promise.race([ready,exited.then(()=>{throw Error('测试服务启动失败');})]);
-    const thread=new URL(url).searchParams.get('thread');
     await pages[1].addInitScript(()=>{window.wikiDesktop=true;});
     const reads=[0,0];
     await Promise.all(pages.map(async(page,i)=>{
@@ -19,7 +18,7 @@ test('Web 与桌面模式通过真实 Python SSE 同步正文和会话名',async
       const connected=page.waitForResponse(r=>r.url().includes('/api/agent/events?')&&r.ok());
       await page.goto(url);
       await connected;
-      await expect(page).toHaveURL(target=>target.pathname==='/agent/'+thread&&!target.search);
+      await expect(page).toHaveURL(url);
       await expect(page.getByText('开始',{exact:true})).toBeVisible();
     }));
     fixture.stdin.write('append\n');

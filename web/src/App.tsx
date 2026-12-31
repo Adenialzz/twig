@@ -4,7 +4,7 @@ import {ReaderTabs} from './reader/ReaderTabs';
 import {lazy,Suspense,useCallback,useEffect,useRef,useState,type ReactNode} from 'react';
 import {api,errorMessage,isAbort} from './api';
 import {buildLibrary,typeFilters} from './library';
-import {currentRoute,href,navigate,useRoute} from './route';
+import {currentRoute,href,isReading,navigate,useRoute} from './route';
 import {CreateDialog} from './CreateDialog';
 import {Home} from './reader/Home';
 import {LibraryPage} from './reader/Reader';
@@ -117,8 +117,8 @@ export function App({initial}:{initial?:LibraryData}={}) {
   const breadcrumb=route.page==='journal'?'随笔':home?'总览':route.page==='source-edit'?'编辑原文':route.page==='note-new'?'记一篇笔记':route.page==='annotations'?'批注与阅读笔记':route.page==='graph'?'关系图谱':route.page==='agent'?'工作台':library?.topics.find(t=>t.slug===route.topic)?.name||route.collection||(route.type&&typeFilters[route.type])||'全部资料';
   const title=route.doc?library?.documents.find(d=>d.doc_id===route.doc)?.title:route.path?.split('/').pop()?.replace(/\.md$/,'');
   useEffect(()=>{document.title=(home?'知识书房':title||breadcrumb)+' · twig';},[home,title,breadcrumb]);
-  const libraryView=!!library&&!home&&!['journal','graph','agent','annotations','note-new','source-edit'].includes(route.page||'');
-  const libraryReading=libraryView&&!!(route.doc||route.path||(route.topic&&!route.list));
+  const libraryView=!!library&&(route.page==='library'||route.page==='topic');
+  const libraryReading=libraryView&&isReading(route);
   const journalReading=!!library&&route.page==='journal'&&!!route.doc;
   const readingActive=libraryReading||(journalReading&&route.mode!=='new');
   const mobileReading=libraryReading||journalReading;
@@ -253,7 +253,7 @@ export function App({initial}:{initial?:LibraryData}={}) {
     </div></main>
     {createOpen&&<CreateDialog onClose={()=>setCreateOpen(false)} refresh={refresh} library={library}/>}
     {palette&&library&&<CommandPalette library={library} onClose={()=>setPalette(false)} onSelect={next=>{
-      if(next.list)setCollapsed(false);
+      if(!isReading(next))setCollapsed(false);
       navigate(next);
     }}/>}
   </>;

@@ -34,11 +34,11 @@ async function fixture(page:Page,initial='原始正文',initialSummary='原始�
   return {writes,errors,get body(){return body;},get summary(){return summary;},set conflict(value:boolean){conflict=value;},set delay(value:number){delay=value;}};
 }
 const sourceURL='/doc/test01/source';
-async function edit(page:Page){await page.goto('/source-edit?doc=test01');const input=page.getByRole('textbox',{name:'正文',exact:true});await expect(input).toHaveAttribute('contenteditable','true');return input;}
+async function edit(page:Page){await page.goto('/doc/test01/edit');const input=page.getByRole('textbox',{name:'正文',exact:true});await expect(input).toHaveAttribute('contenteditable','true');return input;}
 
 test('顶部操作按内容和导航分组，窄屏能用键盘到达末项且不挤出视口',async({page})=>{
   await fixture(page);
-  await page.goto('/doc/test01?view=source');
+  await page.goto(sourceURL);
   const tools=page.getByRole('toolbar',{name:'阅读操作'});
   const editNote=tools.getByRole('button',{name:'编辑原文'});
   const floating=tools.getByRole('button',{name:'浮窗编辑阅读笔记'});
@@ -75,9 +75,11 @@ test('顶部操作按内容和导航分组，窄屏能用键盘到达末项且�
   await expect(page.getByLabel('更多格式')).toBeInViewport({ratio:1});
   await expect(page.getByLabel('编辑提示')).toBeInViewport({ratio:1});
   await page.setViewportSize({width:1280,height:800});
-  const modes=(await page.getByRole('group',{name:'编辑方式'}).boundingBox())!;
-  const toolbar=(await formats.boundingBox())!;
-  expect(modes.y+modes.height/2).toBeCloseTo(toolbar.y+toolbar.height/2,0);
+  const modes=page.getByRole('group',{name:'编辑方式'});
+  await expect.poll(async()=>{
+    const [a,b]=await Promise.all([modes.boundingBox(),formats.boundingBox()]);
+    return a&&b?(a.y+a.height/2)-(b.y+b.height/2):Infinity;
+  }).toBeCloseTo(0,0);
 });
 
 test('编辑原文分别恢复可视模式和源码模式的滚动位置，且源码区随内容自动增高',async({page})=>{
@@ -112,7 +114,7 @@ type Entry='new'|'source'|'summary';
 async function openEntry(page:Page,entry:Entry,initial=''){
   if(entry==='source')return edit(page);
   if(entry==='summary'){
-    await page.goto('/doc/test01?view=reading-note');await page.getByRole('button',{name:'编辑阅读笔记'}).click();
+    await page.goto('/doc/test01/note');await page.getByRole('button',{name:'编辑阅读笔记'}).click();
   }else{
     await page.goto('/note-new');await page.getByLabel('标题（可选）').fill('往返测试');
   }
@@ -280,7 +282,7 @@ test('new note is created once and opens its saved source',async({page})=>{
 
 test('Ctrl+Enter saves the focused code language before closing the full-page summary; Escape saves and closes floating window',async({page})=>{
   const state=await fixture(page,'正文','```js\nx\n```');state.delay=200;
-  await page.goto('/doc/test01?view=reading-note');await page.getByRole('button',{name:'编辑阅读笔记'}).click();
+  await page.goto('/doc/test01/note');await page.getByRole('button',{name:'编辑阅读笔记'}).click();
   const dialog=page.getByRole('region',{name:'编辑阅读笔记'}),language=dialog.getByRole('textbox',{name:'代码语言'});
   await language.fill('python');await expect(language).toBeFocused();
   await page.keyboard.press('Escape');
@@ -430,7 +432,7 @@ test('deleting the last code block autosaves an empty existing note and stays de
   await edit(page);await expect(input.locator('.editor-code')).toHaveCount(0);expect(state.writes).toHaveLength(1);expect(state.errors).toEqual([]);
 });
 test('deleting the only code block in a summary persists when closing immediately',async({page})=>{
-  const state=await fixture(page,'正文','```js\n示例\n```');await page.goto('/doc/test01?view=reading-note');await page.getByRole('button',{name:'编辑阅读笔记'}).click();
+  const state=await fixture(page,'正文','```js\n示例\n```');await page.goto('/doc/test01/note');await page.getByRole('button',{name:'编辑阅读笔记'}).click();
   const dialog=page.getByRole('region',{name:'编辑阅读笔记'});
   await dialog.getByRole('button',{name:'删除代码块'}).click();await page.keyboard.press('ControlOrMeta+Enter');
   await expect(dialog).not.toBeVisible();expect(state.summary.trim()).toBe('');
@@ -438,7 +440,7 @@ test('deleting the only code block in a summary persists when closing immediatel
   expect(state.errors).toEqual([]);
 });
 test('unsupported math starts in source; code containing brackets stays visual',async({page})=>{
-  const state=await fixture(page,'正文 \\(x^2\\)');await page.goto('/source-edit?doc=test01');
+  const state=await fixture(page,'正文 \\(x^2\\)');await page.goto('/doc/test01/edit');
   await expect(page.getByRole('button',{name:'源码',exact:true})).toHaveAttribute('aria-pressed','true');
   await expect(page.getByLabel('正文',{exact:true})).toHaveValue(state.body);await expect(page.getByRole('status')).toContainText('括号公式');expect(state.writes).toHaveLength(0);
 });
@@ -461,7 +463,7 @@ test('long documents remain editable and report production timings',async({page}
     const start=Date.now();
     let input;
     if(size===20000)input=await edit(page);
-    else{await page.goto('/doc/test01?view=reading-note');await page.getByRole('button',{name:'编辑阅读笔记'}).click();input=page.getByRole('textbox',{name:'阅读笔记正文'});await expect(input).toHaveAttribute('contenteditable','true');}
+    else{await page.goto('/doc/test01/note');await page.getByRole('button',{name:'编辑阅读笔记'}).click();input=page.getByRole('textbox',{name:'阅读笔记正文'});await expect(input).toHaveAttribute('contenteditable','true');}
     const load=Date.now()-start;
     await input.focus();await page.keyboard.press('ControlOrMeta+End');
     const typing=Date.now();for(let i=0;i<10;i++)await page.keyboard.insertText('字');const inputMs=(Date.now()-typing)/10;
@@ -683,15 +685,27 @@ test('recent reading notes open the full reading view without writing',async({pa
   await page.getByRole('link',{name:'知识卡片',exact:true}).click();await expect(page.getByRole('link',{name:'知识卡片',exact:true})).toHaveClass('active');
   expect(state.writes).toHaveLength(0);expect(state.errors).toEqual([]);
 });
-test('old summary links open reading notes and edits finish in the reading view',async({page})=>{
-  const state=await fixture(page,'正文','原总结');await page.goto('/doc/test01?summary=1');
-  await expect(page).toHaveURL('/doc/test01/note');
+
+test('旧阅读参数不切换卡片版本或自动改写地址',async({page})=>{
+  await fixture(page);
+  for(const query of ['view=source','summary=1']){
+    const url='/doc/test01?'+query;
+    await page.goto(url);
+    await expect(page.locator('.reader .prose')).toContainText('卡片内容');
+    await expect(page.getByRole('link',{name:'知识卡片',exact:true})).toHaveAttribute('aria-current','page');
+    await expect(page).toHaveURL(url);
+  }
+});
+
+test('reading note links open directly and edits finish in the reading view',async({page})=>{
+  const state=await fixture(page,'正文','原总结');await page.goto('/doc/test01/note');
   await page.getByRole('button',{name:'编辑阅读笔记'}).click();
   const editor=page.getByRole('region',{name:'编辑阅读笔记'});
   await editor.getByRole('button',{name:'源码',exact:true}).click();
   await editor.getByRole('textbox',{name:'阅读笔记正文',exact:true}).fill('修改后的理解');
   await editor.getByRole('button',{name:'完成',exact:true}).click();await expect(editor).not.toBeVisible();
   await expect(page.locator('.reader .prose')).toContainText('修改后的理解');
+  await expect(page).toHaveURL('/doc/test01/note');
   expect(state.summary).toBe('修改后的理解');expect(state.errors).toEqual([]);
 });
 
@@ -783,7 +797,7 @@ test('阅读笔记整页和浮窗分别恢复自己的滚动位置',async({page}
     snapshots:{test01:{path:'source/external/test/source.md',fetched_at:'2026-11-15'}},
   }}));
   await page.route('**/source/external/test/source.md',route=>route.fulfill({body:'快照正文',contentType:'text/plain'}));
-  await page.goto('/doc/test01?view=reading-note');
+  await page.goto('/doc/test01/note');
   const reader=page.getByRole('region',{name:'阅读区域'}).locator('.editor-scroll-body');
   const editSummary=page.getByRole('button',{name:'编辑阅读笔记',exact:true});
   const bold=page.getByRole('button',{name:'粗体',exact:true});
@@ -818,7 +832,7 @@ test('阅读笔记整页和浮窗分别恢复自己的滚动位置',async({page}
 
 test('原文在编辑阅读笔记和刷新后恢复到原段落',async({page})=>{
   await fixture(page,Array.from({length:100},(_,i)=>'正文段落 '+i).join('\n\n'));
-  await page.goto('/doc/test01?view=source');
+  await page.goto(sourceURL);
   const paragraph=page.locator('.reader .prose p').nth(50);
   await paragraph.evaluate(el=>el.scrollIntoView({block:'center',behavior:'instant'}));
   const offset=()=>paragraph.evaluate(el=>el.getBoundingClientRect().top);
@@ -848,7 +862,7 @@ test('snapshot note window moves, resizes, and keeps edits when closing fails',a
     snapshots:{test01:{path:'source/external/test/source.md',fetched_at:'2026-11-15'}},
   }}));
   await page.route('**/source/external/test/source.md',route=>route.fulfill({body:'快照正文',contentType:'text/plain'}));
-  await page.goto('/doc/test01?view=source');
+  await page.goto(sourceURL);
   const trigger=page.getByRole('button',{name:'浮窗编辑阅读笔记'});
   await trigger.click();
   const dialog=page.getByRole('dialog',{name:'阅读笔记浮窗'});
@@ -937,7 +951,7 @@ test('长文滚动时模式栏、工具栏吸顶且底部栏吸底（编辑原�
   expect(sourceBottom.y+sourceBottom.height).toBeGreaterThan(790);
 
   await page.getByRole('button',{name:'可视',exact:true}).click();
-  await page.goto('/doc/test01?view=reading-note');
+  await page.goto('/doc/test01/note');
   await page.getByRole('button',{name:'编辑阅读笔记'}).click();
   await expect(page.getByRole('button',{name:'粗体',exact:true})).toBeEnabled();
   await scrollBody.evaluate(el=>el.scrollTop=1000);
@@ -948,7 +962,7 @@ test('长文滚动时模式栏、工具栏吸顶且底部栏吸底（编辑原�
   expect(noteTopBox.y).toBeLessThanOrEqual(barBox.y+barBox.height+2);
   expect(noteBottomBox.y+noteBottomBox.height).toBeGreaterThan(790);
 
-  await page.goto('/doc/test01?view=source');
+  await page.goto(sourceURL);
   await page.getByRole('button',{name:'浮窗编辑阅读笔记'}).click();
   const dialog=page.getByRole('dialog',{name:'阅读笔记浮窗'});
   await expect(dialog.getByRole('button',{name:'粗体',exact:true})).toBeEnabled();
@@ -1015,7 +1029,7 @@ test('浮窗工具栏单行不折行、支持停靠到右侧并恢复浮动，�
   }}));
   await page.route('**/source/external/test/source.md',route=>route.fulfill({body:'快照正文',contentType:'text/plain'}));
   await page.setViewportSize({width:1440,height:900});
-  await page.goto('/doc/test01?view=source');
+  await page.goto(sourceURL);
   await page.getByRole('button',{name:'浮窗编辑阅读笔记'}).click();
   const dialog=page.getByRole('dialog',{name:'阅读笔记浮窗'});
   await expect(dialog.getByRole('button',{name:'粗体',exact:true})).toBeEnabled();
@@ -1053,7 +1067,7 @@ test('浮窗工具栏单行不折行、支持停靠到右侧并恢复浮动，�
   await page.getByRole('button',{name:'返回'}).click();
   await expect(page).toHaveURL(previousDocument);
 
-  await page.goto('/source-edit?doc=note01');
+  await page.goto('/doc/note01/edit');
   const input=page.getByRole('textbox',{name:'正文',exact:true});
   await expect(input).toHaveAttribute('contenteditable','true');
   await input.click();
@@ -1104,7 +1118,7 @@ test('可视工具栏显示当前格式与激活态，表格内显示浮动表�
 test('源码辅助（Tab缩进/列表引用自动续写/原生撤销）、宽屏分栏、字数统计与移动端单行横向滚动',async({page})=>{
   const state=await fixture(page,'');
   await page.setViewportSize({width:1440,height:900});
-  await page.goto('/source-edit?doc=test01');
+  await page.goto('/doc/test01/edit');
   await page.getByRole('button',{name:'源码',exact:true}).click();
   const source=page.getByRole('textbox',{name:'正文',exact:true});
 
@@ -1188,7 +1202,7 @@ test('自动重试 5xx 与版本冲突提供载入最新版本与复制我的内
   });
   await page.route('**/source/external/ext/source.md',route=>route.fulfill({body:'快照正文',contentType:'text/plain'}));
 
-  await page.goto('/source-edit?doc=test01');
+  await page.goto('/doc/test01/edit');
   const source=page.getByRole('textbox',{name:'正文',exact:true});
   await source.fill('自动重试输入');
   await expect(page.locator('.editor-save-state')).toHaveText('正在重试…');
@@ -1213,7 +1227,7 @@ test('自动重试 5xx 与版本冲突提供载入最新版本与复制我的内
   await expect(page.getByRole('alert')).toHaveCount(0);
 
   // 浮窗 Esc 仍保存并关闭
-  await page.goto('/doc/ext01?view=source');
+  await page.goto('/doc/ext01/source');
   await page.getByRole('button',{name:'浮窗编辑阅读笔记'}).click();
   const dialog=page.getByRole('dialog',{name:'阅读笔记浮窗'});
   const winInput=dialog.getByRole('textbox',{name:'阅读笔记正文'});
@@ -1275,14 +1289,14 @@ test('整页编辑实时显示目录、滚屏保持可见、点击跳转不遮�
   // 整页阅读笔记也有目录，浮窗不加目录
   await page.keyboard.press('ControlOrMeta+s');
   await expect(page.locator('.editor-save-state')).toHaveText(/^已保存 · \d{2}:\d{2}$/);
-  await page.goto('/doc/test01?view=reading-note');
+  await page.goto('/doc/test01/note');
   await page.getByRole('button',{name:'编辑阅读笔记'}).click();
   await expect(page.locator('.page-toc')).toBeVisible();
   await expect(page.locator('.page-toc .toc-links button')).toHaveText(['第一节','重复章节','重复章节','末尾子节']);
 
   // 移动端 <= 959px 显示固定目录按钮（不挡完成按钮）与抽屉
   await page.setViewportSize({width:390,height:844});
-  await page.goto('/source-edit?doc=test01');
+  await page.goto('/doc/test01/edit');
   const openToc=page.getByRole('button',{name:'本页目录',exact:true});
   await expect(openToc).toBeVisible();
   const openBox=(await openToc.boundingBox())!;

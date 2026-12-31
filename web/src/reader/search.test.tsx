@@ -10,7 +10,7 @@ it('shows only the note excerpt and omits a preview that repeats the title',()=>
   const data=structuredClone(library);
   data.documents[0].summary='正文预览（待整理）：今天的记录';
   data.documents[1].summary='正文预览（待整理）：相关资料';
-  render(<LibraryPage library={data} route={{page:'library',list:'1'}}/>);
+  render(<LibraryPage library={data} route={{page:'library'}}/>);
   expect(screen.getByText('今天的记录')).toBeTruthy();
   expect(screen.queryByText(/正文预览（待整理）/)).toBeNull();
   expect(screen.getByRole('heading',{name:'相关资料'}).closest('a')?.querySelector('p')).toBeNull();
@@ -47,15 +47,15 @@ it('distinguishes local and external articles in filters without repeating the t
   const data=structuredClone(library);
   data.documents[0]={...data.documents[0],doc_type:'article',source:'source/articles/文章.md'};
   data.documents[1]={...data.documents[1],doc_type:'external_resource',resource_type:'article',topics:[],source:'https://example.com/article'};
-  const {rerender}=render(<LibraryPage library={data} route={{list:'1'}}/>);
+  const {rerender}=render(<LibraryPage library={data} route={{page:'library'}}/>);
   expect(screen.getByRole('option',{name:'专题文章'})).toHaveProperty('value','article');
   expect(screen.getByRole('option',{name:'文章'})).toHaveProperty('value','resource:article');
-  rerender(<LibraryPage library={data} route={{type:'article',list:'1'}}/>);
+  rerender(<LibraryPage library={data} route={{type:'article'}}/>);
   expect(screen.getByRole('heading',{name:'专题文章',level:2})).toBeTruthy();
   expect(screen.getByRole('heading',{name:'测试笔记',level:3})).toBeTruthy();
   expect(screen.queryByRole('heading',{name:'相关资料',level:3})).toBeNull();
   expect(screen.queryByRole('combobox',{name:'按资料类型筛选'})).toBeNull();
-  rerender(<LibraryPage library={data} route={{type:'resource:article',list:'1'}}/>);
+  rerender(<LibraryPage library={data} route={{type:'resource:article'}}/>);
   expect(screen.getByRole('heading',{name:'相关资料',level:3})).toBeTruthy();
   expect(screen.queryByRole('heading',{name:'测试笔记',level:3})).toBeNull();
   expect(screen.getByRole('option',{name:'全部外部资料'})).toHaveProperty('value','external_resource');
@@ -103,7 +103,7 @@ it('uses server ranking and highlights the matching excerpt',async()=>{
     {doc_id:'def456',score:2,snippet:'GRPO 去 critic',highlights:[[0,4],[7,13]]},
     {doc_id:'abc123',score:1,snippet:'GRPO',highlights:[[0,4]]},
   ]))));
-  render(<LibraryPage library={library} route={{page:'library',q:'GRPO critic',list:'1'}}/>);
+  render(<LibraryPage library={library} route={{page:'library',q:'GRPO critic'}}/>);
   await screen.findByText('critic');
   const links=screen.getAllByRole('link').filter(link=>link.classList.contains('document-item'));
   expect(links.map(link=>link.querySelector('h3')?.textContent)).toEqual(['相关资料','测试笔记']);
@@ -114,8 +114,8 @@ it('does not show stale results when the query changes, even if the old request 
   const pending:((response:Response)=>void)[]=[];
   const fetchMock=vi.fn(()=>new Promise<Response>(resolve=>pending.push(resolve)));
   vi.stubGlobal('fetch',fetchMock);
-  const {rerender}=render(<LibraryPage library={library} route={{q:'old',list:'1'}}/>);
-  rerender(<LibraryPage library={library} route={{q:'new',list:'1'}}/>);
+  const {rerender}=render(<LibraryPage library={library} route={{q:'old'}}/>);
+  rerender(<LibraryPage library={library} route={{q:'new'}}/>);
   await act(async()=>pending[1](json([{doc_id:'def456',snippet:'new',highlights:[],score:1}])));
   await screen.findByText('new');
   await act(async()=>pending[0](json([{doc_id:'abc123',snippet:'old',highlights:[],score:1}])));
@@ -125,7 +125,7 @@ it('does not show stale results when the query changes, even if the old request 
 });
 it('shows search failure instead of reporting no matches',async()=>{
   vi.stubGlobal('fetch',vi.fn(()=>Promise.reject(new Error('服务不可用'))));
-  render(<LibraryPage library={library} route={{q:'RL',list:'1'}}/>);
+  render(<LibraryPage library={library} route={{q:'RL'}}/>);
   expect(await screen.findByRole('alert')).toHaveProperty('textContent','搜索失败：服务不可用');
   expect(screen.queryByText('没有找到资料')).toBeNull();
 });
@@ -140,7 +140,7 @@ it('combines collection and topic filters, shows membership and keeps ungrouped 
   fireEvent.change(screen.getByRole('combobox',{name:'按资料集筛选'}),{target:{value:''}});
   expect(new URLSearchParams(location.search.slice(1)).get('collection')).toBeNull();
   expect(new URLSearchParams(location.search.slice(1)).get('topic')).toBe('agent');
-  rerender(<LibraryPage library={data} route={{page:'library',list:'1'}}/>);
+  rerender(<LibraryPage library={data} route={{page:'library'}}/>);
   expect(screen.getByRole('heading',{name:'相关资料',level:3})).toBeTruthy();
 });
 
@@ -149,8 +149,8 @@ it('sends collection filters to search and discards late responses from the prev
   const pending:((response:Response)=>void)[]=[];
   const fetchMock=vi.fn((_input:RequestInfo|URL)=>new Promise<Response>(resolve=>pending.push(resolve)));
   vi.stubGlobal('fetch',fetchMock);
-  const {rerender}=render(<LibraryPage library={data} route={{q:'memory',collection:'dots',list:'1'}}/>);
-  rerender(<LibraryPage library={data} route={{q:'memory',collection:'Codex',list:'1'}}/>);
+  const {rerender}=render(<LibraryPage library={data} route={{q:'memory',collection:'dots'}}/>);
+  rerender(<LibraryPage library={data} route={{q:'memory',collection:'Codex'}}/>);
   expect(new URL(String(fetchMock.mock.calls[0][0]),location.origin).searchParams.get('collection')).toBe('dots');
   expect(new URL(String(fetchMock.mock.calls[1][0]),location.origin).searchParams.get('collection')).toBe('Codex');
   await act(async()=>pending[1](json([{doc_id:'def456',snippet:'Codex result',highlights:[],score:1}])));
@@ -161,7 +161,7 @@ it('sends collection filters to search and discards late responses from the prev
 
 it('shows active search scope and lets user switch to full-library search while keeping the query',async()=>{
   vi.stubGlobal('fetch',vi.fn(()=>Promise.resolve(json([]))));
-  render(<LibraryPage library={library} route={{page:'library',type:'user_note',q:'Behind Video Generation',list:'1'}}/>);
+  render(<LibraryPage library={library} route={{page:'library',type:'user_note',q:'Behind Video Generation'}}/>);
   expect(screen.getByRole('heading',{name:'在「笔记」中搜索',level:2})).toBeTruthy();
   expect(screen.getByText('仅搜「笔记」')).toBeTruthy();
   expect(await screen.findByText('当前仅在「笔记」中搜索。')).toBeTruthy();

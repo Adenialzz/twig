@@ -5,7 +5,7 @@ import {Home} from './Home';
 import {createContext,Suspense,useEffect,useLayoutEffect,useRef,useState,type ReactNode} from 'react';
 import {createPortal,flushSync} from 'react-dom';
 import {CommandPalette} from '../CommandPalette';
-import {href,navigate,parseRoute,replaceRoute} from '../route';
+import {href,isReaderPage,isReading,navigate,parseRoute,replaceRoute} from '../route';
 import type {Library,Route} from '../types';
 
 type Tab={id:number;title?:string;route:Route;loaded?:boolean};
@@ -18,6 +18,7 @@ export const ReaderTab=createContext<{
   setTabSlot?:(slot:HTMLDivElement|null)=>void;
 }>({active:true});
 export const Workspace=createContext<{
+  filter:typeof navigate;
   showList:boolean;selectedTopic?:string;collapsed:boolean;setCollapsed:React.Dispatch<React.SetStateAction<boolean>>;
   panels:(render:(route:Route,active:boolean)=>ReactNode)=>ReactNode;
 }|null>(null);
@@ -36,16 +37,13 @@ export function useListPosition(collapsed:boolean,doc:string|undefined,index:num
   return list;
 }
 
-function isDocument(route:Route){
-  return !!(route.doc||route.path||(route.topic&&!route.list));
-}
 export function sidebarFor({page,q,topic,collection,type,sort}:Route):Route{
-  return {page:page||'library',q,topic,collection,type,sort,list:'1'};
+  return page==='journal'?{page}:{page:'library',q,topic,collection,type,sort};
 }
 function restore(route:Route):State{
   let saved:State|null=null;
   try{saved=JSON.parse(tabStorage().getItem(storageKey(storage))||'null');}catch{/* Ignore damaged tab state. */}
-  const tabs=Array.isArray(saved?.tabs)?saved.tabs.filter(t=>t?.route&&isDocument(t.route)):[];
+  const tabs=Array.isArray(saved?.tabs)?saved.tabs.filter(t=>t?.route&&isReading(t.route)):[];
   const active=tabs.find(t=>t.id===saved?.active)?.id||tabs[0]?.id||0;
   return {tabs,active,sidebar:saved?.sidebar||sidebarFor(route)};
 }
@@ -63,7 +61,7 @@ function tabLabel({route,title}:Tab,library:Library):{name:string;kind:string;ic
 export function ReaderTabs({route,library,render,immersive,onSidebar,tabSlot,collapsed,setCollapsed,desktop=true}:{collapsed:boolean;setCollapsed:React.Dispatch<React.SetStateAction<boolean>>;desktop?:boolean;tabSlot?:HTMLElement|null;route:Route;library:Library;render:(route:Route)=>ReactNode;immersive?:boolean;onSidebar?:(route:Route)=>void}){
   const [state,setState]=useState(()=>restore(route));
   const [palette,setPalette]=useState(false);
-  const reading=isDocument(route);
+  const reading=isReading(route);
   const sidebar=reading?state.sidebar:sidebarFor(route);
   const active=state.active||(reading?1:0);
   const tabs=state.tabs.map(t=>t.id===active?{...t,route:reading?route:t.route,
@@ -77,18 +75,22 @@ export function ReaderTabs({route,library,render,immersive,onSidebar,tabSlot,col
   const target=desktop?(single?inlineSlot:null):tabSlot;
   const sidebarKey=href(sidebar);
   useLayoutEffect(()=>{onSidebar?.(sidebar);},[sidebarKey,onSidebar]);
-  // 切换阅读内容才收起浮层。筛选后恢复文档 URL 时，所选标签和正文都没变。
+  // 切换阅读内容才收起浮层。
   const selectedHref=selected&&href(selected);
   useLayoutEffect(()=>{setCollapsed(reading);},[active,selectedHref,setCollapsed]);
   useLayoutEffect(()=>{
     setState({tabs,active,sidebar});
-    // list=1 也用于延迟提交的搜索和筛选，不让它们重新打开已关闭的浮层。
-    if(!reading&&!route.list)setCollapsed(false);
     if(!reading&&selected&&desktop){
+      setCollapsed(false);
       replaceRoute(selected);
       window.dispatchEvent(new Event('reader-tab'));
     }
   },[href(route),desktop]);
+  // 桌面浮层的筛选只更新侧栏，延迟返回的搜索也不会重新打开浮层。
+  function filter(next:Route,replace=false){
+    if(desktop&&selected)setState(prev=>({...prev,sidebar:next}));
+    else navigate(next,replace);
+  }
   function dismissList(){
     setCollapsed(true);
     const trigger=document.querySelector<HTMLElement>('[aria-controls="reader-list"]')
@@ -168,11 +170,10 @@ export function ReaderTabs({route,library,render,immersive,onSidebar,tabSlot,col
       if((e.target as Element).closest('dialog'))return;
       const link=(e.target as Element).closest('a')?.getAttribute('href');
       const next=link && parseRoute(link);
-      if(!next)return;
-      if(next.page?!['library','journal'].includes(next.page):!(next.doc||next.path||next.topic))return;
+      if(!next||!isReaderPage(next))return;
       e.preventDefault();
       e.stopPropagation();
-      if(isDocument(next))open(next);else{setCollapsed(false);navigate(next);}
+      if(isReading(next))open(next);else{setCollapsed(false);navigate(next);}
     }
     document.addEventListener('click',follow,true);
     return ()=>document.removeEventListener('click',follow,true);
@@ -181,9 +182,9 @@ export function ReaderTabs({route,library,render,immersive,onSidebar,tabSlot,col
     const showList=(sidebar.page==='journal')===journal;
     if(!showList&&!tabs.some(t=>t.loaded&&(t.route.page==='journal')===journal))return null;
     const doc=(selected?.page==='journal')===journal?selected?.doc:undefined;
-    const listRoute:Route={...(showList?sidebar:{page:journal?'journal':'library',list:'1'}),doc};
-    const selectedTopic=selected&&!selected.doc&&!selected.path?selected.topic:undefined;
-    return <Workspace.Provider value={{showList,selectedTopic,collapsed:desktop&&collapsed,setCollapsed,panels:pane=>
+    const listRoute:Route={...(showList?sidebar:{page:journal?'journal':'library'}),doc};
+    const selectedTopic=selected?.page==='topic'?selected.topic:undefined;
+    return <Workspace.Provider value={{filter,showList,selectedTopic,collapsed:desktop&&collapsed,setCollapsed,panels:pane=>
       tabs.map(t=>t.loaded&&(t.route.page==='journal')===journal&&<ReaderTab.Provider key={t.id} value={{active:t.id===active,setTabSlot:single?setInlineSlot:undefined,setTitle:title=>{
         if(t.title===title)return;
         setState(current=>({...current,tabs:current.tabs.map(item=>item.id===t.id?{...item,title,route:t.route}:item)}));
@@ -236,7 +237,7 @@ export function ReaderTabs({route,library,render,immersive,onSidebar,tabSlot,col
       <Home library={library} onShowList={()=>setCollapsed(false)}/>
     </div>}
     {palette&&<CommandPalette library={library} onClose={()=>setPalette(false)} onSelect={next=>{
-      if(isDocument(next))open(next);
+      if(isReading(next))open(next);
       else{setCollapsed(false);navigate(next);}
     }}/>}
     </div>

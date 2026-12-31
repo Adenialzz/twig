@@ -87,7 +87,7 @@ test('小窗切换保留两份草稿，保存笔记后原地刷新列表',async(
     }
     throw new Error('Unexpected request: '+path);
   });
-  await page.goto('/library?type=user_note');
+  await page.goto('/notes');
   await expect(page.getByRole('region',{name:'资料列表'})).toBeVisible();
   const original=page.url();
   await page.getByRole('button',{name:'新建',exact:true}).click();
@@ -146,7 +146,7 @@ test('queue, steer, references and diff feedback stay in the current conversatio
     }
   });
   await page.setViewportSize({width:1440,height:900});
-  await page.goto('/agent?thread=a');
+  await page.goto('/agent/a');
   const input=page.locator('#agent-text');
   await expect(page.getByText('等待回复',{exact:true})).toBeVisible();
   await expect(page.locator('.session-unread')).toHaveCount(1);

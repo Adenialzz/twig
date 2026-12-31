@@ -12,7 +12,7 @@ test('桌面端重开窗口恢复阅读标签，未保存的编辑阻止退出',
     return route.fulfill({json:[]});
   });
   await context.route('**/source/notes/test.md',route=>route.fulfill({body:'重开后看到的正文'}));
-  await page.goto('/doc/test01?view=source');
+  await page.goto('/doc/test01/source');
   await expect(page.getByText('重开后看到的正文')).toBeVisible();
   await page.close();
   const next=await context.newPage();

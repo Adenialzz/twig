@@ -29,7 +29,7 @@ export function buildLibrary(data: LibraryData): Library {
     if(snapshot) pathRoutes.set(snapshot.path,{doc:doc.doc_id,view:'source'});
     if(snapshot?.translation) pathRoutes.set(snapshot.translation.path,{doc:doc.doc_id,view:'translation'});
   });
-  topics.forEach(topic=>pathRoutes.set(`wiki/topics/${topic.slug}.md`,{page:'library',topic:topic.slug}));
+  topics.forEach(topic=>pathRoutes.set(`wiki/topics/${topic.slug}.md`,{page:'topic',topic:topic.slug}));
   return {...data, documents, topics, collections, pathRoutes};
 }
 export function bodyText(text: string, card = false) {

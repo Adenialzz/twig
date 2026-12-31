@@ -110,7 +110,7 @@ arXiv HTML 快照使用 `uv run fetch-arxiv <URL或编号> --doc-id <ID>`（`cli
 
 阅读批注由 `backend/annotations.py` 和 `web/src/reader/useAnnotations.tsx` 管理，通过 `/api/annotations` 读写 `wiki/annotations.json`，复用本机来源与请求标记校验。按文档 ID + card/source/translation 隔离，其他本地文档按路径区分；文字锚点采用选中文字与上下文，歧义或失效时保留批注并提示。标注不写入原文、知识索引或维护状态，不计入知识内容哈希检测或维护日志；批注文件及写入临时文件不开放静态访问，测试使用临时目录。
 
-首页 `web/src/reader/Home.tsx` 默认展示最近阅读的五篇资料，无有效阅读记录时展示最近更新。`wiki.recentReads` 仅保存在浏览器本地。左侧「批注与阅读笔记」由 `web/src/reader/RecentAnnotations.tsx` 通过 `useRecentActivity` 合并 `/api/annotations/recent` 与 `/api/summaries/recent`，支持全部、批注、阅读笔记筛选。批注按 `updated_at`（缺省时 `created_at`），非空总结按文件 mtime 混合倒序展示；阅读笔记的保存操作另行更新对应资料的更新时间。最近总结只读取已登记文档的总结，跳过空文件与符号链接，不写回正文或另建索引。用 `annotation` 参数打开并定位批注，正文内批注仍按文字位置排序。`/doc/<id>/note` 打开阅读笔记视图，兼容旧链接中的 `view=reading-note` 和 `summary=1`。
+首页 `web/src/reader/Home.tsx` 默认展示最近阅读的五篇资料，无有效阅读记录时展示最近更新。`wiki.recentReads` 仅保存在浏览器本地。左侧「批注与阅读笔记」由 `web/src/reader/RecentAnnotations.tsx` 通过 `useRecentActivity` 合并 `/api/annotations/recent` 与 `/api/summaries/recent`，支持全部、批注、阅读笔记筛选。批注按 `updated_at`（缺省时 `created_at`），非空总结按文件 mtime 混合倒序展示；阅读笔记的保存操作另行更新对应资料的更新时间。最近总结只读取已登记文档的总结，跳过空文件与符号链接，不写回正文或另建索引。用 `annotation` 参数打开并定位批注，正文内批注仍按文字位置排序。`/doc/<id>/note` 打开阅读笔记视图。`/topic/<slug>` 打开主题脉络，`/library?topic=<slug>` 筛选资料列表。
 
 
 ### 用户的阅读笔记与网页编辑

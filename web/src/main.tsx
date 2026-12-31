@@ -9,7 +9,6 @@ import './reader/reader.css';
 import './graph/graph.css';
 import './agent/agent.css';
 
-import {migrateLegacyLink} from './route';
 import {restoreDesktop} from './desktop';
 
 import {api,errorMessage} from './api';
@@ -23,7 +22,6 @@ async function start(){
   try{
     const initial=await api<LibraryData>('/api/library');
     bindLibrary(initial);
-    migrateLegacyLink();
     restoreDesktop();
     root.render(<StrictMode><App initial={initial}/></StrictMode>);
   }catch(error){

@@ -98,12 +98,12 @@ describe('bilingual alignment',()=>{
 
   it('strips invalid data-scroll from English source links while preserving matching target ids',()=>{
     const zh='<h2 id="背景">背景</h2>\n<p>见背景。</p>';
-    const en='<h2 id="background">Background</h2>\n<p>See <a href="#view=source&anchor=background" data-scroll="background">Background</a>.</p>';
+    const en='<h2 id="background">Background</h2>\n<p>See <a href="/doc/abc123/source?anchor=background" data-scroll="background">Background</a>.</p>';
     const root=document.createElement('article');
     root.innerHTML=mergeBilingualHtml(zh,en);
     const link=root.querySelector('.bilingual-source a')!;
     expect(link.hasAttribute('data-scroll')).toBe(false);
-    expect(link.getAttribute('href')).toBe('#view=source&anchor=background');
+    expect(link.getAttribute('href')).toBe('/doc/abc123/source?anchor=background');
   });
 
   it('toggles single paragraph peek on click and clears Alt peek on keyup or blur',()=>{

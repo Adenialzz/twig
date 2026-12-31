@@ -17,7 +17,7 @@ function toggleList(){
   fireEvent.keyDown(document.body,{key:']'});
 }
 beforeEach(()=>{
-  history.replaceState(null,'','/doc/abc123?view=source');
+  history.replaceState(null,'','/doc/abc123/source');
   Element.prototype.scrollTo=vi.fn();
   Element.prototype.scrollIntoView=vi.fn();
   localStorage.setItem('wiki.editorMode','source');
@@ -29,10 +29,11 @@ beforeEach(()=>{
 });
 afterEach(()=>{cleanup();vi.unstubAllGlobals();sessionStorage.clear();});
 it('opens the topic guide from a filtered list with no active document',async()=>{
-  history.replaceState(null,'','/library?topic=agent&list=1');
+  history.replaceState(null,'','/library?topic=agent');
   render(<Page/>);
   fireEvent.click(screen.getByRole('link',{name:/主题脉络/}));
   await screen.findByRole('heading',{name:'Agent 工程',level:1});
+  expect(location.pathname+location.search).toBe('/topic/agent');
   expect(screen.queryByRole('region',{name:'资料列表'})).toBeNull();
 });
 it('keeps source scroll and note selection across tabs and retains unsaved notes on failed close',async()=>{
@@ -71,20 +72,27 @@ it('restores tabs on remount and closes the selected reference',()=>{
 });
 
 it('opens journal links in the workspace and saves a background draft before closing',async()=>{
-  const entries=['甲','乙'].map(id=>({id,title:id+'随笔',preview:'内容',modified:1}));
+  const entries=[
+    {id:'first',title:'甲随笔',preview:'内容',modified:1},
+    {id:'second',title:'乙随笔',preview:'内容',modified:1},
+  ];
   const requests=vi.fn(async(url:string,init?:RequestInit)=>{
     if(url==='/api/journal'&&!init?.method)return Response.json(entries);
-    if(url.startsWith('/api/journal'))return Response.json({title:url.includes('id=%E7%94%B2')?'甲随笔':'乙随笔',body:'内容',revision:'r1'});
+    if(url.startsWith('/api/journal')){
+      const id=init?.method==='POST'?JSON.parse(String(init.body)).id:new URL(url,location.origin).searchParams.get('id');
+      return Response.json({title:entries.find(entry=>entry.id===id)!.title,body:'内容',revision:'r1'});
+    }
     return new Response('原文内容');
   });
   vi.stubGlobal('fetch',requests);
-  render(<><a href="/journal?doc=甲">打开随笔</a><a href="/journal">随笔列表</a><Page/></>);
+  render(<><a href="/journal/first">打开随笔</a><a href="/journal">随笔列表</a><Page/></>);
   fireEvent.click(screen.getByText('打开随笔'),{metaKey:true});
   fireEvent.click(await screen.findByRole('button',{name:'编辑随笔'}));
   const editor=await screen.findByLabelText('随笔正文');
   fireEvent.change(editor,{target:{value:'随笔草稿'}});
   fireEvent.click(screen.getByText('随笔列表'),{metaKey:true});
   const link=await screen.findByRole('link',{name:/乙随笔/});
+  expect(link.getAttribute('href')).toBe('/journal/second');
   expect(fireEvent.click(link,{metaKey:true})).toBe(false);
   await screen.findByRole('tab',{name:'随笔 · 乙随笔'});
   expect(screen.queryByRole('region',{name:'随笔列表'})).toBeNull();
@@ -105,9 +113,11 @@ it('keeps one sidebar and preserves its filters across tab changes and closing t
   const first=document.getElementById('reader');
   fireEvent.click(screen.getByRole('heading',{name:'相关资料',level:3}),{metaKey:true});
   toggleList();
+  const historyLength=history.length;
   fireEvent.change(screen.getByLabelText('按资料类型筛选'),{target:{value:'article'}});
   await screen.findByRole('heading',{name:'专题文章',level:2});
   expect(location.pathname).toBe('/doc/def456');
+  expect(history.length).toBe(historyLength);
   expect(screen.getAllByRole('tab')).toHaveLength(2);
   toggleList();
   fireEvent.click(screen.getByRole('tab',{name:/原文 ·/}));

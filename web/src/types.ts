@@ -1,4 +1,4 @@
-export type Route = Partial<Record<'page'|'q'|'topic'|'collection'|'type'|'sort'|'doc'|'path'|'view'|'anchor'|'list'|'node'|'mode'|'thread'|'context'|'annotation'|'summary'|'saved', string>>;
+export type Route = Partial<Record<'page'|'q'|'topic'|'collection'|'type'|'sort'|'doc'|'path'|'view'|'anchor'|'node'|'mode'|'thread'|'context'|'annotation'|'saved', string>>;
 export interface WikiDocument {
   doc_id: string;
   doc_type: 'user_note'|'external_resource'|'article';

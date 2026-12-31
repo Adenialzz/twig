@@ -43,7 +43,7 @@ test('点击首页全部资料会展开桌面资料列表',async({page})=>{
 
 test('窄屏打开资料使用短链接，浏览器后退和刷新后返回列表都保留筛选',async({page})=>{
   await page.setViewportSize({width:390,height:820});
-  await page.goto('/library?type=user_note&topic=nlp&q=词典&sort=title&list=1');
+  await page.goto('/notes?topic=nlp&q=词典&sort=title');
   const list=page.getByRole('region',{name:'资料列表'});
   const result=list.getByRole('link',{name:/分词实验/});
   const checkFilters=async()=>{

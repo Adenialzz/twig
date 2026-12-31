@@ -40,7 +40,7 @@ test('浮层切换列表不挤动正文，选文和点外部关闭，手机仍�
     return route.fulfill({json:entry?{...entry,revision:'saved',body:'正文段落。\n\n'.repeat(100)}:rows});
   });
   await page.setViewportSize({width:1280,height:800});
-  await page.goto('/journal?doc=entry0');
+  await page.goto('/journal/entry0');
   const rail=page.getByRole('navigation',{name:'快捷导航'});
   const journal=rail.getByRole('link',{name:'随笔',exact:true});
   const list=page.getByRole('region',{name:'随笔列表'});
@@ -93,7 +93,7 @@ test('桌面 Wiki 在搜索上方新建、左下角切换主题，窄屏保留�
   await page.route('**/api/library',route=>route.fulfill({json:{root:'/fixture',documents:[],topics:[],cards:{},summaries:{},snapshots:{}}}));
   await mockEntry(page,route=>route.fulfill({json:{title:'散步',body:'沿河走走。',revision:'saved'}}));
   await page.setViewportSize({width:1024,height:800});
-  await page.goto('/journal?doc=walk');
+  await page.goto('/journal/walk');
   const rail=page.getByRole('navigation',{name:'快捷导航'});
   const create=rail.getByRole('button',{name:'新建',exact:true});
   const searchButton=rail.getByRole('button',{name:'搜索资料',exact:true});
@@ -125,11 +125,11 @@ test('桌面 Wiki 在搜索上方新建、左下角切换主题，窄屏保留�
 test('关闭最后一篇随笔后保留首页，点击浮层外的首页只收起列表',async({page})=>{
   await page.route('**/api/library',route=>route.fulfill({json:{root:'/fixture',documents:[],topics:[],cards:{},summaries:{},snapshots:{}}}));
   await mockEntry(page,route=>route.fulfill({json:{title:'散步',body:'沿河走走。',revision:'saved'}}));
-  await page.goto('/journal?doc=walk');
+  await page.goto('/journal/walk');
   await page.getByRole('button',{name:/关闭 随笔 · 散步/}).click();
   const list=page.getByRole('region',{name:'随笔列表'});
   const input=page.locator('.home input[type=search]');
-  await expect(page).toHaveURL(/\/journal(\?|$)/);
+  await expect(page).toHaveURL('/journal');
   await expect(list).toBeHidden();
   await expect(page.getByRole('heading',{name:'知识总览'})).toBeVisible();
   await expect(page.getByRole('button',{name:'最近更新',pressed:true})).toBeVisible();
@@ -151,7 +151,7 @@ test('重新编辑随笔时恢复各模式的滚动位置',async({page})=>{
     expect(route.request().method()).toBe('GET');
     return route.fulfill({json:{title:'长随笔',body,revision:'saved'}});
   });
-  await page.goto('/journal?doc=long-entry');
+  await page.goto('/journal/long-entry');
   const edit=page.getByRole('button',{name:'编辑随笔'});
   const done=page.getByRole('button',{name:'完成',exact:true});
   const mode=(name:string)=>page.getByRole('button',{name,exact:true});
@@ -184,7 +184,7 @@ test('长随笔恢复阅读位置、目录宽度和章节链接，冲突可放�
   await mockEntry(page,route=>route.request().method()==='POST'
     ?route.fulfill({status:409,json:{error:'随笔已在其他页面修改'}})
     :route.fulfill({json:{title:'长随笔',body:remote,revision:'saved'}}));
-  await page.goto('/journal?doc=long-entry');
+  await page.goto('/journal/long-entry');
   const divider=page.getByRole('separator',{name:'调整目录宽度'});
   const width=()=>page.locator('.toc-slot').evaluate(el=>el.clientWidth);
   await expect(divider).toBeVisible();
@@ -234,7 +234,7 @@ test('随笔编辑页吸顶吸底，标题回车进正文，支持 Ctrl+S 和 Ct
     }
     return route.fulfill({json:saved});
   });
-  await page.goto('/journal?doc=long-entry');
+  await page.goto('/journal/long-entry');
   await page.getByRole('button',{name:'编辑随笔'}).click();
   await expect(page.getByRole('button',{name:'粗体',exact:true})).toBeEnabled();
 
@@ -266,7 +266,7 @@ test('随笔编辑页背景铺满视口、显示统一标题栏且返回按钮�
   await page.setViewportSize({width:1440,height:900});
   await page.route('**/api/library',route=>route.fulfill({json:{root:'/fixture',documents:[],topics:[],cards:{},summaries:{},snapshots:{}}}));
   await mockEntry(page,route=>route.fulfill({json:{title:'',body:'',revision:''}}));
-  await page.goto('/journal?doc=11111111-1111-1111-1111-111111111111&mode=new');
+  await page.goto('/journal/11111111-1111-1111-1111-111111111111?mode=new');
   await expect(page.getByRole('heading',{name:'写随笔',level:1})).toBeVisible();
   const pageRect=(await page.locator('.note-page.reader').boundingBox())!;
   expect(pageRect.y+pageRect.height).toBeGreaterThanOrEqual(899);
@@ -295,7 +295,7 @@ test('随笔编辑态实时显示目录且背景仍铺满视口',async({page})=>
   await page.setViewportSize({width:1440,height:900});
   await page.route('**/api/library',route=>route.fulfill({json:{root:'/fixture',documents:[],topics:[],cards:{},summaries:{},snapshots:{}}}));
   await mockEntry(page,route=>route.fulfill({json:{title:'带目录随笔',body:'## 晨间\n\n第一段\n\n## 晚间\n\n第二段',revision:'r1'}}));
-  await page.goto('/journal?doc=11111111-1111-1111-1111-111111111111');
+  await page.goto('/journal/11111111-1111-1111-1111-111111111111');
   await page.getByRole('button',{name:'编辑随笔'}).click();
   const toc=page.locator('.page-toc');
   await expect(toc).toBeVisible();

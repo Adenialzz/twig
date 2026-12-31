@@ -15,7 +15,7 @@ from contextlib import nullcontext
 from functools import lru_cache, partial
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from urllib.parse import parse_qs, urlsplit
+from urllib.parse import parse_qs, unquote, urlsplit
 
 from backend.storage import DEFAULT, ENV, PROJECT, library_id, prepare, server_lock
 from backend.desktop import follow_parent, publish
@@ -156,9 +156,14 @@ class Handler(SimpleHTTPRequestHandler):
     extensions_map = {**SimpleHTTPRequestHandler.extensions_map, ".md": "text/plain; charset=utf-8"}
     PUBLIC_ICONS = {"/web/apple-touch-icon.png", "/web/favicon.svg", "/apple-touch-icon.png"}
     APP_PAGES = {
-        "/", "/library", "/graph", "/journal", "/annotations", "/agent", "/source-edit", "/note-new",
+        "/", "/library", "/graph", "/journal", "/annotations", "/agent", "/note-new",
         "/notes", "/articles", "/resources",
     }
+    APP_PATH = re.compile(
+        r"/doc/[A-Za-z0-9_-]+(?:/(?:source|zh|note|edit))?"
+        r"|/(?:journal|agent)/[A-Za-z0-9_-]+"
+        r"|/resources/(?:paper|article|docs|product|git_repo)"
+    )
 
     def setup(self):
         super().setup()
@@ -195,12 +200,19 @@ class Handler(SimpleHTTPRequestHandler):
             return "text/plain; charset=utf-8"
         return super().guess_type(path)
 
+    @classmethod
+    def _is_app_page(cls, page):
+        if page.startswith("/topic/"):
+            try:
+                slug = unquote(page.removeprefix("/topic/"), errors="strict")
+            except UnicodeDecodeError:
+                return False
+            return slug not in ("", ".", "..") and not re.search(r"[/\\\0]", slug)
+        return page in cls.APP_PAGES or cls.APP_PATH.fullmatch(page) is not None
+
     def translate_path(self, path):
         page = urlsplit(path).path
-        if (page in self.APP_PAGES
-                or re.fullmatch(r"/doc/[A-Za-z0-9_-]+(?:/(?:source|zh|note|edit))?", page)
-                or re.fullmatch(r"/(?:topic|journal|agent)/[A-Za-z0-9_-]+", page)
-                or re.fullmatch(r"/resources/(?:paper|article|docs|product|git_repo)", page)):
+        if self._is_app_page(page):
             path = "/web/index.html"
         elif page == "/apple-touch-icon.png":
             path = "/web/apple-touch-icon.png"

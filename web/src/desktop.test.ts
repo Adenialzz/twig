@@ -23,12 +23,12 @@ it('leaves Web navigation and independent browser tabs unchanged',()=>{
 it('restores desktop sections and active tab without replaying creation routes',()=>{
   window.wikiDesktop=true;
   expect(tabStorage()).toBe(localStorage);
-  rememberRoute('wiki','/doc/test?view=source');
-  rememberRoute('agent','/agent?thread=abc');
+  rememberRoute('wiki','/doc/test/source');
+  rememberRoute('agent','/agent/abc');
   restoreDesktop();
   expect(location.pathname+location.search).toBe('/agent/abc');
   expect(lastRoute('wiki')).toBe('/doc/test/source');
-  for(const path of ['/note-new','/doc/test/edit','/journal/new-id?mode=new','/journal?mode=new','//example.org','/agent']){
+  for(const path of ['/note-new','/doc/test/edit','/journal/new-id?mode=new','/source-edit?doc=test','//example.org','/agent']){
     rememberRoute('wiki',path);
     expect(lastRoute('wiki')).toBe('/');
   }

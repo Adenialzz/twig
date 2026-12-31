@@ -2,7 +2,7 @@ import {afterEach,beforeEach,expect,it,vi} from 'vitest';
 import {act,cleanup,fireEvent,render,screen,waitFor} from '@testing-library/react';
 import {NoteForm} from './NoteForm';
 import {LibraryPage} from './Reader';
-import {migrateLegacyLink,useRoute} from '../route';
+import {useRoute} from '../route';
 import {ReaderTabs} from './ReaderTabs';
 import {useState} from 'react';
 import {library} from '../testFixtures';
@@ -79,23 +79,23 @@ it('guards route changes, reload and back button while dirty, and shows discard 
   vi.stubGlobal('fetch',fetch);
   const confirm=vi.spyOn(window,'confirm').mockReturnValue(false);
   function Host(){const route=useRoute();return <><span data-testid="route">{route.doc||'home'}</span>{editor()}</>;}
-  history.replaceState(null,'','/source-edit?doc=abc123');
+  history.replaceState(null,'','/doc/abc123/edit');
   render(<Host/>);
   const body=await screen.findByLabelText('正文');
   fireEvent.click(screen.getByRole('button',{name:'返回'}));
   expect(confirm).not.toHaveBeenCalled();
   expect(location.pathname+location.search).toBe('/doc/abc123/source');
 
-  history.replaceState(null,'','/source-edit?doc=abc123');
+  history.replaceState(null,'','/doc/abc123/edit');
   cleanup();render(<Host/>);
   fireEvent.change(await screen.findByLabelText('正文'),{target:{value:'未保存'}});
   expect(screen.queryByText('放弃未保存修改')).toBeNull();
   fireEvent.click(screen.getByRole('button',{name:'返回'}));
   expect(confirm).toHaveBeenCalledOnce();
-  expect(location.pathname+location.search).toBe('/source-edit?doc=abc123');
+  expect(location.pathname+location.search).toBe('/doc/abc123/edit');
   history.replaceState(null,'','/doc/def456');
   fireEvent(window,new PopStateEvent('popstate'));
-  expect(location.pathname+location.search).toBe('/source-edit?doc=abc123');
+  expect(location.pathname+location.search).toBe('/doc/abc123/edit');
   expect(screen.getByTestId('route').textContent).toBe('abc123');
   const event=new Event('beforeunload',{cancelable:true});
   window.dispatchEvent(event);expect(event.defaultPrevented).toBe(true);
@@ -135,9 +135,10 @@ it('saves from the card and opens the updated source without a leave warning',as
       :<ReaderTabs route={route} library={library} collapsed={collapsed} setCollapsed={setCollapsed}
         render={sidebar=><LibraryPage library={library} route={sidebar}/>}/>;
   }
-  history.replaceState(null,'','/doc/abc123?type=user_note&sort=title');
-  migrateLegacyLink();
+  history.replaceState(null,'','/notes?sort=title');
   render(<Host/>);
+  fireEvent.click(screen.getByRole('heading',{level:3,name:'测试笔记'}));
+  expect(location.pathname+location.search).toBe('/doc/abc123');
   fireEvent.click(screen.getByRole('button',{name:'编辑原文'}));
   fireEvent.change(await screen.findByLabelText('正文'),{target:{value:'已保存的新正文'}});
   fireEvent.keyDown(screen.getByLabelText('正文'),{key:'Escape'});

@@ -29,7 +29,7 @@ def run(root):
         emit("item/started", item={"type": "agentMessage", "id": "answer", "text": "开始"})
         Thread(target=http.serve_forever, daemon=True).start()
         try:
-            print(f"http://127.0.0.1:{http.server_port}/agent?thread={tid}", flush=True)
+            print(f"http://127.0.0.1:{http.server_port}/agent/{tid}", flush=True)
             for command in sys.stdin:
                 if command.strip() == "append":
                     emit("item/agentMessage/delta", itemId="answer", delta="同步")

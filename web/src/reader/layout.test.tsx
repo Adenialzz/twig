@@ -41,10 +41,9 @@ it('leaves the reading area empty when opening a list on desktop or mobile',()=>
   stubMatch(true);
   const view=render(<LibraryPage library={library} route={{page:'library'}}/>);
   expect(location.pathname+location.search).toBe('/');
-  history.replaceState(null,'','/');
-  view.rerender(<LibraryPage library={library} route={{page:'library',topic:'agent-engineering'}}/>);
-  expect(location.pathname+location.search).toBe('/');
-  view.rerender(<LibraryPage library={library} route={{page:'library',list:'1'}}/>);
+  view.rerender(<LibraryPage library={library} route={{page:'library',topic:'agent'}}/>);
+  expect(screen.getByText('从一篇资料开始')).toBeTruthy();
+  expect(screen.getByRole('link',{name:/主题脉络/}).getAttribute('href')).toBe('/topic/agent');
   expect(location.pathname+location.search).toBe('/');
   stubMatch(false);
   view.rerender(<LibraryPage library={library} route={{page:'library',type:'user_note'}}/>);
