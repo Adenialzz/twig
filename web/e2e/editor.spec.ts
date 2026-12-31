@@ -47,14 +47,14 @@ test('顶部操作按内容和导航分组，窄屏能用键盘到达末项且�
   await expect(tools.getByRole('button',{name:/上一篇|下一篇/})).toHaveCount(0);
   await expect(tools.getByRole('link',{name:'围绕此文提问'})).toBeVisible();
   const actions=tools.locator('a,button');
-  await expect(actions).toHaveCount(5);
+  await expect(actions).toHaveCount(6);
   for(const action of await actions.all()){
     await expect(action).toHaveAttribute('title',/\S/);
     await expect(action).toHaveText('');
     await expect(action.locator('svg')).toHaveCount(1);
     expect((await action.boundingBox())!.width).toBe((await focus.boundingBox())!.width);
   }
-  await expect(page.locator('.doc-header').getByRole('link',{name:'打开 Markdown'})).toBeVisible();
+  await expect(tools.getByRole('link',{name:'打开 Markdown'})).toBeVisible();
   await editNote.press('ArrowRight');
   await expect(floating).toBeFocused();
   await floating.press('End');
@@ -682,7 +682,7 @@ test('recent reading notes open the full reading view without writing',async({pa
   await page.getByRole('button',{name:'阅读笔记',exact:true}).click();await page.getByRole('link',{name:/阅读笔记.*测试笔记/}).click();
   await expect(page).toHaveURL('/doc/test01/note');await expect(page.locator('.reader .prose h2')).toHaveText('我的理解');
   await expect(page.getByRole('dialog')).toHaveCount(0);await expect(page.locator('.toc-slot')).toContainText('我的理解');
-  await page.getByRole('link',{name:'知识卡片',exact:true}).click();await expect(page.getByRole('link',{name:'知识卡片',exact:true})).toHaveClass('active');
+  await page.getByRole('link',{name:'卡片',exact:true}).click();await expect(page.getByRole('link',{name:'卡片',exact:true})).toHaveClass('active');
   expect(state.writes).toHaveLength(0);expect(state.errors).toEqual([]);
 });
 
@@ -692,7 +692,7 @@ test('旧阅读参数不切换卡片版本或自动改写地址',async({page})=>
     const url='/doc/test01?'+query;
     await page.goto(url);
     await expect(page.locator('.reader .prose')).toContainText('卡片内容');
-    await expect(page.getByRole('link',{name:'知识卡片',exact:true})).toHaveAttribute('aria-current','page');
+    await expect(page.getByRole('link',{name:'卡片',exact:true})).toHaveAttribute('aria-current','page');
     await expect(page).toHaveURL(url);
   }
 });
@@ -745,13 +745,13 @@ test('reading-note view changes keep unsaved edits when leaving is cancelled',as
   await page.getByRole('textbox',{name:'阅读笔记正文',exact:true}).fill('尚未保存的阅读笔记');
   await expect(page.getByRole('alert')).toContainText('自动保存失败');
   page.once('dialog',dialog=>dialog.dismiss());
-  await page.getByRole('link',{name:'知识卡片',exact:true}).click();
+  await page.getByRole('link',{name:'卡片',exact:true}).click();
   await expect(page).toHaveURL('/doc/test01/note');
   await expect(page.getByRole('textbox',{name:'阅读笔记正文',exact:true})).toHaveValue('尚未保存的阅读笔记');
   state.conflict=false;
   await page.getByRole('button',{name:'完成',exact:true}).click();
   await expect(page.locator('.reader .prose')).toContainText('尚未保存的阅读笔记');
-  await page.getByRole('link',{name:'知识卡片',exact:true}).click();
+  await page.getByRole('link',{name:'卡片',exact:true}).click();
   await expect(page.locator('.reader .prose')).toContainText('卡片内容');
   expect(state.summary).toBe('尚未保存的阅读笔记');expect(state.errors).toEqual([]);
 });
@@ -810,7 +810,7 @@ test('阅读笔记整页和浮窗分别恢复自己的滚动位置',async({page}
   await scroll(reader,700);
   await page.getByRole('button',{name:'完成',exact:true}).evaluate((button:HTMLButtonElement)=>button.click());
   await expect(editSummary).toBeVisible();
-  await page.getByRole('link',{name:'原文快照',exact:true}).click();
+  await page.getByRole('link',{name:'原文',exact:true}).click();
   const trigger=page.getByRole('button',{name:'浮窗编辑阅读笔记'});
   const dialog=page.getByRole('dialog',{name:'阅读笔记浮窗'});
   const windowPane=dialog.locator('.editor-scroll-body');
@@ -904,7 +904,7 @@ test('snapshot note window moves, resizes, and keeps edits when closing fails',a
   await page.getByRole('link',{name:'阅读笔记',exact:true}).click();
   await expect(page.getByText('边看边写',{exact:true})).toBeVisible();
   await page.setViewportSize({width:390,height:700});
-  await page.getByRole('link',{name:'原文快照',exact:true}).click();
+  await page.getByRole('link',{name:'原文',exact:true}).click();
   await trigger.click();
   const narrow=(await dialog.boundingBox())!;
   expect(narrow.x+narrow.width).toBeLessThan(390);

@@ -196,7 +196,7 @@ it('opens note cards by default and allows switching to the original',async()=>{
   const view=render(<LibraryPage library={data} route={{doc:doc.doc_id,type:'user_note'}}/>);
   await screen.findByText('卡片观点总结');
   expect(fetch.mock.calls.some(([path])=>path==='/wiki/cards/abc123-test.md')).toBe(true);
-  expect(screen.getByRole('link',{name:'知识卡片'}).className).toBe('active');
+  expect(screen.getByRole('link',{name:'卡片'}).className).toBe('active');
   expect(fetch.mock.calls.some(([path])=>path.startsWith('/source/notes/'))).toBe(false);
   expect(annotationDestination(`doc:${doc.doc_id}:card`,data).route?.view).toBe('');
   view.rerender(<LibraryPage library={data} route={{doc:doc.doc_id,type:'user_note',view:'source'}}/>);

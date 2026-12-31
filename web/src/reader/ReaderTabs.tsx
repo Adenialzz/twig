@@ -15,7 +15,6 @@ export const ReaderTab=createContext<{
   active:boolean;
   setTitle?:(title:string)=>void;
   register?:(save:Save)=>()=>void;
-  setTabSlot?:(slot:HTMLDivElement|null)=>void;
 }>({active:true});
 export const Workspace=createContext<{
   filter:typeof navigate;
@@ -70,9 +69,7 @@ export function ReaderTabs({route,library,render,immersive,onSidebar,tabSlot,col
   const selected=tabs.find(t=>t.id===active)?.route;
   const listOpen=desktop&&!collapsed&&!immersive;
   const strip=useRef<HTMLDivElement>(null);
-  const [inlineSlot,setInlineSlot]=useState<HTMLDivElement|null>(null);
-  const single=desktop&&tabs.length===1&&!immersive;
-  const target=desktop?(single?inlineSlot:null):tabSlot;
+  const target=desktop?null:tabSlot;
   const sidebarKey=href(sidebar);
   useLayoutEffect(()=>{onSidebar?.(sidebar);},[sidebarKey,onSidebar]);
   // 切换阅读内容才收起浮层。
@@ -118,8 +115,8 @@ export function ReaderTabs({route,library,render,immersive,onSidebar,tabSlot,col
     tabStorage().setItem(storageKey(storage),JSON.stringify({active,sidebar,tabs:tabs.map(({id,route,title})=>({id,route,title}))}));
   });
   useLayoutEffect(()=>{
-    if(!single)strip.current?.querySelector('[aria-selected=true]')?.scrollIntoView({block:'nearest',inline:'nearest'});
-  },[active,single,tabSlot]);
+    strip.current?.querySelector('[aria-selected=true]')?.scrollIntoView({block:'nearest',inline:'nearest'});
+  },[active,desktop,tabSlot]);
   function select(next:Tab[],id:number){
     const target=next.find(t=>t.id===id);
     flushSync(()=>{
@@ -185,7 +182,7 @@ export function ReaderTabs({route,library,render,immersive,onSidebar,tabSlot,col
     const listRoute:Route={...(showList?sidebar:{page:journal?'journal':'library'}),doc};
     const selectedTopic=selected?.page==='topic'?selected.topic:undefined;
     return <Workspace.Provider value={{filter,showList,selectedTopic,collapsed:desktop&&collapsed,setCollapsed,panels:pane=>
-      tabs.map(t=>t.loaded&&(t.route.page==='journal')===journal&&<ReaderTab.Provider key={t.id} value={{active:t.id===active,setTabSlot:single?setInlineSlot:undefined,setTitle:title=>{
+      tabs.map(t=>t.loaded&&(t.route.page==='journal')===journal&&<ReaderTab.Provider key={t.id} value={{active:t.id===active,setTitle:title=>{
         if(t.title===title)return;
         setState(current=>({...current,tabs:current.tabs.map(item=>item.id===t.id?{...item,title,route:t.route}:item)}));
       },register:save=>{
@@ -220,7 +217,6 @@ export function ReaderTabs({route,library,render,immersive,onSidebar,tabSlot,col
     </div>
   );
   return <div className={'library tab-workspace'+(reading?' has-reading':'')+(collapsed?' list-collapsed':'')+(immersive?' immersive':'')}>
-    {/* 桌面单篇共用阅读工具栏。多篇或没有阅读工具栏的编辑、错误页使用独立标签栏。 */}
     {(!desktop||tabs.length>0)&&(target?createPortal(tabBar,target):tabBar)}
     <div className="reading-layout" onClick={event=>{
       if(!listOpen||event.metaKey||event.ctrlKey||event.shiftKey||event.altKey)return;

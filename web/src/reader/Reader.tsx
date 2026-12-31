@@ -178,6 +178,7 @@ function Reader({active,onBack,library,libraryVersion=0,route,topic,listCollapse
   const frontmatter=source || !doc ? text?.match(/^---\r?\n([\s\S]*?)\r?\n---\r?\n/)?.[1] : undefined;
   const related=doc ? library.documents.filter(other=>other.doc_id!==doc.doc_id && (doc.related_to.includes(other.doc_id)||other.related_to.includes(doc.doc_id))) : [];
   const external=doc?.doc_type==='external_resource';
+  const originLabel=external?'访问原站':'打开 Markdown';
   return <ReadingShell immersive={immersive}>{tocTarget=><><section className={'reader'+(chromeHidden?' chrome-hidden':'')+(immersive?' is-immersive':'')} id={active?'reader':undefined} ref={reader} onClick={onReaderClick} aria-label="阅读区域">
     {error ? <div className="empty error"><h2>暂时无法打开</h2><p>{error}</p><a href={href({page:'library'})}>返回全部资料 →</a></div>
       : !title ? <div className="reader-empty"><div className="empty"><Icon name="library" size={32}/><h2>从一篇资料开始</h2><p>在左侧选择一篇资料，<br/>阅读知识卡片，或深入原文。</p>{listCollapsed&&onExpandList&&<button onClick={onExpandList}>展开资料列表</button>}</div></div>
@@ -187,10 +188,10 @@ function Reader({active,onBack,library,libraryVersion=0,route,topic,listCollapse
           onBack={onBack}
           listName="资料列表" onExpandList={listCollapsed?onExpandList:undefined}
           view={doc?
-            <nav className="view-tabs mode-switch" aria-label="阅读版本">
-              <a className={!source&&!readingNote?'active':''} aria-current={!source&&!readingNote?'page':undefined} href={href({doc:doc.doc_id})}>知识卡片</a>
-              {(doc.resource_type!=='git_repo'||!!snapshot)&&<a className={source&&!translated?'active':''} aria-current={source&&!translated?'page':undefined} href={href({doc:doc.doc_id,view:'source'})}>{doc.resource_type==='git_repo'?'正文':external?'原文快照':'原文'}</a>}
-              {snapshot?.translation&&<a className={translated?'active':''} aria-current={translated?'page':undefined} href={href({doc:doc.doc_id,view:'translation'})}>中文译文</a>}
+            <nav className="view-tabs" aria-label="阅读版本">
+              <a className={!source&&!readingNote?'active':''} aria-current={!source&&!readingNote?'page':undefined} href={href({doc:doc.doc_id})}>卡片</a>
+              {(doc.resource_type!=='git_repo'||!!snapshot)&&<a className={source&&!translated?'active':''} aria-current={source&&!translated?'page':undefined} href={href({doc:doc.doc_id,view:'source'})}>{doc.resource_type==='git_repo'?'正文':'原文'}</a>}
+              {snapshot?.translation&&<a className={translated?'active':''} aria-current={translated?'page':undefined} href={href({doc:doc.doc_id,view:'translation'})}>译文</a>}
               <a className={readingNote?'active':''} aria-current={readingNote?'page':undefined} href={href({doc:doc.doc_id,view:'reading-note'})}>阅读笔记</a>
             </nav>
             : <span className="kicker">{topic&&!route.path?'主题脉络':'本地文档'}</span>}>
@@ -198,16 +199,20 @@ function Reader({active,onBack,library,libraryVersion=0,route,topic,listCollapse
           {!readingNote&&doc&&<FloatingSummary docId={doc.doc_id} library={library} onDocumentUpdated={onDocumentUpdated}/>}
           <div className="reader-annotations" ref={setAnnotationTarget}/>
           {doc&&<a className="icon-button" href={href({page:'agent',context:doc.doc_id})} aria-label="围绕此文提问" title="围绕此文提问"><Icon name="agent"/></a>}
+          {doc&&<a className="icon-button" href={external?doc.source:fileURL(doc.source)} target="_blank" rel="noopener noreferrer" aria-label={originLabel} title={originLabel}><Icon name="external"/></a>}
         </ReaderBar>
         <div className={'reader-inner'+(bilingualSource&&bilingualMode==='side'?' bilingual-side':'')}>
           <header className="doc-header">
-            {doc ? <div className="doc-kicker"><span className="badge">{label(doc)}</span>{doc.collections?.map(name=><a key={name} href={href({page:'library',collection:name})}>资料集：{name}</a>)}
-              <a className="doc-origin" target="_blank" rel="noopener noreferrer" href={external?doc.source:fileURL(doc.source)}>{external?'访问原站':'打开 Markdown'}<Icon name="external" size={13}/></a>
-            </div>
-              : !route.path && topic && <div className="doc-kicker"><span className="badge">主题脉络</span><span>{topic.count} 篇关联资料</span></div>}
+            {!!doc?.collections?.length&&<div className="doc-kicker">
+              {doc.collections.map(name=><a key={name} href={href({page:'library',collection:name})}>资料集：{name}</a>)}
+            </div>}
+            {!doc&&!route.path&&topic&&<div className="doc-kicker"><span className="badge">主题脉络</span><span>{topic.count} 篇关联资料</span></div>}
             <h1>{title}</h1>
             {doc&&<div className="doc-metadata">
-              <div className="doc-topics">{doc.topics.map(slug=><TopicChip key={slug} library={library} slug={slug}/>)}</div>
+              <div className="doc-topics">
+                <span className="badge">{label(doc)}</span>
+                {doc.topics.map(slug=><TopicChip key={slug} library={library} slug={slug}/>)}
+              </div>
               <div className="doc-dates"><span>收录于 {date(doc.ingested_at)}</span>{doc.updated_at&&<span title="文档在 wiki 中最近一次内容更新的时间">最近更新 {date(doc.updated_at)}</span>}</div>
             </div>}
           </header>

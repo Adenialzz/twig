@@ -88,7 +88,7 @@ test('关闭最后一篇资料后，首页仍能反复打开全部资料并搜�
   await expect(page.getByRole('tab',{name:/分词实验/})).toBeVisible();
 });
 
-test('桌面工作台入口在侧栏，阅读多个标签时才单独占一行',async({page})=>{
+test('桌面工作台入口在侧栏，增减标签时阅读工具栏位置不变',async({page})=>{
   const rail=page.getByRole('navigation',{name:'快捷导航'});
   await expect(rail.getByRole('link',{name:'工作台'})).toHaveAttribute('href','/agent');
   await expect(page.locator('.module-bar')).toHaveCount(0);
@@ -96,48 +96,53 @@ test('桌面工作台入口在侧栏，阅读多个标签时才单独占一行',
   await page.getByRole('link',{name:/零散想法/}).click();
   const bar=page.locator('.reader-bar:visible');
   const tabs=page.getByRole('tablist',{name:'打开的资料'});
-  await expect(bar.getByRole('tab',{name:/零散想法/})).toBeVisible();
-  expect((await bar.boundingBox())!.y).toBeCloseTo(0,0);
-  await bar.getByRole('button',{name:'新建标签页'}).click();
+  await expect(tabs.getByRole('tab',{name:/零散想法/})).toBeVisible();
+  const toolbarY=(await bar.boundingBox())!.y;
+  expect(toolbarY).toBeGreaterThan(0);
+  await tabs.getByRole('button',{name:'新建标签页'}).click();
   await page.getByRole('textbox',{name:'快速跳转'}).fill('词典');
   await page.getByRole('option',{name:/分词实验/}).click();
   await expect(tabs.getByRole('tab')).toHaveCount(2);
   await expect(bar.getByRole('tablist')).toHaveCount(0);
   const strip=(await tabs.boundingBox())!;
   expect((await bar.boundingBox())!.y).toBeGreaterThanOrEqual(strip.y+strip.height-1);
+  expect((await bar.boundingBox())!.y).toBeCloseTo(toolbarY,0);
   await tabs.getByRole('tab',{name:/零散想法/}).hover();
   await tabs.getByRole('button',{name:/关闭 .*零散想法/}).click();
-  await expect(bar.getByRole('tab',{name:/分词实验/})).toBeVisible();
-  expect((await bar.boundingBox())!.y).toBeCloseTo(0,0);
-  await bar.getByRole('button',{name:/关闭 .*分词实验/}).click();
+  await expect(tabs.getByRole('tab',{name:/分词实验/})).toBeVisible();
+  expect((await bar.boundingBox())!.y).toBeCloseTo(toolbarY,0);
+  await tabs.getByRole('button',{name:/关闭 .*分词实验/}).click();
   await expect(tabs).toHaveCount(0);
   await expect(page.getByRole('heading',{name:'知识总览'})).toBeVisible();
   await expect(page.getByRole('region',{name:'最近阅读'}).getByRole('link',{name:/分词实验/})).toBeVisible();
 });
 
-test('桌面单篇长标题不会挤掉操作，向下滚动时正文能用到窗口顶端',async({page})=>{
+test('桌面长标题不会挤掉操作，滚动时保留标签栏',async({page})=>{
   await page.route('**/wiki/cards/read01.md',route=>route.fulfill({
     body:'## 实验方法\n\n'+'观察分词边界与匹配结果。\n\n'.repeat(70),contentType:'text/plain',
   }));
   await page.goto('/doc/read01');
   await expect(page.getByRole('heading',{name:'实验方法'})).toBeVisible();
   const bar=page.locator('.reader-bar');
-  const tab=bar.getByRole('tab');
-  const close=bar.getByRole('button',{name:/关闭 卡片/});
-  const add=bar.getByRole('button',{name:'新建标签页'});
+  const tabs=page.getByRole('tablist',{name:'打开的资料'});
+  const tab=tabs.getByRole('tab');
+  const close=tabs.getByRole('button',{name:/关闭 卡片/});
+  const add=tabs.getByRole('button',{name:'新建标签页'});
   const tools=bar.getByRole('toolbar');
   for(const width of [761,1024,1920]){
     await page.setViewportSize({width,height:840});
     await expect(close).toBeInViewport({ratio:1});
     await expect(add).toBeInViewport({ratio:1});
     expect((await bar.boundingBox())!.height).toBeLessThanOrEqual(52);
-    const boxes=await Promise.all([bar.getByRole('navigation'),tab,close,add,tools].map(el=>el.boundingBox()));
+    const nav=(await bar.getByRole('navigation').boundingBox())!;
+    expect((await tools.boundingBox())!.x).toBeGreaterThanOrEqual(nav.x+nav.width);
+    const boxes=await Promise.all([tab,close,add].map(el=>el.boundingBox()));
     boxes.slice(1).forEach((box,i)=>expect(box!.x).toBeGreaterThanOrEqual(boxes[i]!.x+boxes[i]!.width-1));
   }
   const pane=page.getByRole('region',{name:'阅读区域'});
   await pane.evaluate(el=>el.scrollTo({top:800,behavior:'instant'}));
   await expect(bar).not.toBeInViewport();
-  expect((await pane.boundingBox())!.y).toBeCloseTo(0,0);
+  expect((await pane.boundingBox())!.y).toBeCloseTo((await tabs.boundingBox())!.height,0);
   await page.mouse.move(520,10);
   await expect(tab).toBeInViewport({ratio:1});
 });

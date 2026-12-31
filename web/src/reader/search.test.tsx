@@ -71,13 +71,16 @@ it('shows the translation tab only for snapshots with a registered translation',
   vi.stubGlobal('fetch',vi.fn(()=>Promise.resolve(new Response('# A\n英文原文'))));
   const {rerender}=render(<LibraryPage library={data} route={{doc:'abc123',view:'source'}}/>);
   expect(await screen.findByText('英文原文')).toBeTruthy();
-  expect(screen.queryByRole('link',{name:'中文译文'})).toBeNull();
+  const origin=screen.getByRole('link',{name:'访问原站'});
+  expect(origin.closest('[role="toolbar"]')).toBe(screen.getByRole('toolbar',{name:'阅读操作'}));
+  expect(origin.getAttribute('href')).toBe(data.documents[0].source);
+  expect(screen.queryByRole('link',{name:'译文'})).toBeNull();
   data.snapshots.abc123.translation={path:'source/external/A/translation.zh.md',stale:true};
   vi.stubGlobal('fetch',vi.fn(()=>Promise.resolve(new Response('# A\n中文正文'))));
   rerender(<LibraryPage library={data} route={{doc:'abc123',view:'translation'}}/>);
   expect(await screen.findByText('中文正文')).toBeTruthy();
   expect(fetch).toHaveBeenCalledWith('/source/external/A/translation.zh.md',expect.anything());
-  expect(screen.getByRole('link',{name:'中文译文'}).className).toBe('active');
+  expect(screen.getByRole('link',{name:'译文'}).className).toBe('active');
   expect(screen.getByText(/译文可能过期/)).toBeTruthy();
 });
 it('hides the body tab for git_repo documents without a local write-up and labels it 正文 when present',async()=>{
@@ -87,8 +90,8 @@ it('hides the body tab for git_repo documents without a local write-up and label
   const {rerender}=render(<LibraryPage library={data} route={{doc:'abc123'}}/>);
   expect(await screen.findByText('概览')).toBeTruthy();
   expect(screen.queryByRole('link',{name:'正文'})).toBeNull();
-  expect(screen.queryByRole('link',{name:'原文快照'})).toBeNull();
-  expect(screen.getByRole('link',{name:'知识卡片'})).toBeTruthy();
+  expect(screen.queryByRole('link',{name:'原文'})).toBeNull();
+  expect(screen.getByRole('link',{name:'卡片'})).toBeTruthy();
   expect(screen.getByRole('link',{name:'阅读笔记'})).toBeTruthy();
   data.snapshots={abc123:{path:'source/external/Repo/source.md',fetched_at:'2026-12-21T08:00:00Z',version:'commit abcdef12',note:'按核心模块整理'}};
   vi.stubGlobal('fetch',vi.fn(()=>Promise.resolve(new Response('# Repo 详尽正文\n正文细节'))));

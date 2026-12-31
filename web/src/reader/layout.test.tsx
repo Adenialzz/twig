@@ -130,7 +130,7 @@ it('toggles immersive bar reveal on empty-area tap without interfering with link
   expect(onImmersiveChange).toHaveBeenCalledWith(false);
 });
 
-it('shares the desktop reading bar with one tab and puts workspace actions in the rail',async()=>{
+it('separates a single desktop tab from the reading bar and puts workspace actions in the rail',async()=>{
   history.replaceState(null,'','/doc/abc123');
   vi.stubGlobal('fetch',vi.fn(async(url:string)=>url.startsWith('/api/annotations')
     ?Response.json([]):new Response('# 测试正文')));
@@ -139,12 +139,12 @@ it('shares the desktop reading bar with one tab and puts workspace actions in th
   expect(screen.getByRole('link',{name:'工作台'}).closest('.rail-footer')).toBeTruthy();
   expect(screen.getByRole('button',{name:'退出登录'}).closest('form')?.getAttribute('action')).toBe('/logout');
   const tab=()=>screen.getByRole('tablist',{name:'打开的资料'});
-  expect(tab().closest('.reader-bar')).toBeTruthy();
+  expect(tab().closest('.reader-bar')).toBeNull();
   fireEvent.keyDown(window,{key:'f'});
   expect(container.querySelector('.nav-rail')).toBeNull();
-  expect(container.querySelector('.reader-bar .reader-tabs')).toBeNull();
+  expect(tab().closest('.immersive')).toBeTruthy();
   fireEvent.keyDown(window,{key:'Escape'});
-  expect(tab().closest('.reader-bar')).toBeTruthy();
+  expect(tab().closest('.reader-bar')).toBeNull();
   fireEvent.click(screen.getByRole('button',{name:/关闭 卡片/}));
   await waitFor(()=>expect(screen.queryByRole('tablist')).toBeNull());
   fireEvent.click(screen.getByRole('button',{name:'搜索资料'}));
