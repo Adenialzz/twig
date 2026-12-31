@@ -17,9 +17,6 @@ serve:
 	uv run python -m backend.server $(if $(filter 1,$(LAN)),--lan) $(if $(PUBLIC_ORIGIN),--public-origin "$$PUBLIC_ORIGIN")
 
 desktop:
-	uv sync
-	node scripts/install_web.mjs
-	$(MAKE) build
 	bash scripts/build_desktop.sh
 
 dev: build

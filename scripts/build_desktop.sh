@@ -3,6 +3,19 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 [[ "$(uname -s)" == Darwin ]] || { echo "需要在 macOS 上构建桌面应用。" >&2; exit 1; }
+
+minimum=$(sed -n 's/^rust-version = "\([^"]*\)".*/\1/p' src-tauri/Cargo.toml)
+current=$(rustc --version | awk '{print $2}')
+if ! printf '%s\n' "$minimum" "$current" | sort -VC; then
+  echo "当前 rustc 为 ${current}，twig 需要 Rust $minimum 或更高版本。" >&2
+  echo "请运行 rustup update stable 更新 Rust，然后重新运行 make desktop。" >&2
+  exit 1
+fi
+
+uv sync
+node scripts/install_web.mjs
+make build
+
 # Tauri's dev mode replaces the Dock icon at launch with the unpadded tray PNG.
 # Use production mode so macOS keeps the bundle's padded .icns.
 cargo build --release --locked --features tauri/custom-protocol --manifest-path src-tauri/Cargo.toml
