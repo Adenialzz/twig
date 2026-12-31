@@ -162,7 +162,7 @@ function Reader({active,library,libraryVersion=0,route,topic,listCollapsed,onExp
   const selectBilingualMode=(mode:BilingualMode)=>{setBilingualMode(mode);saveBilingualMode(mode);};
   const error=route.doc&&!doc?'这篇资料不在当前索引中，可能已被移除。':loaded?.path===path?loaded?.error:undefined;
   const title=doc?.title || (route.path ? route.path.split('/').pop()!.replace(/\.md$/,'') : topic&&!route.list?topic.name:undefined);
-  useEffect(()=>{if(active&&title)document.title=`${title} · Agent Wiki`;},[active,title]);
+  useEffect(()=>{if(active&&title)document.title=`${title} · twig`;},[active,title]);
   useEffect(()=>{
     const pane=reader.current,el=bar.current;
     if(!pane||!el)return;

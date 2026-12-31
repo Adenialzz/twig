@@ -84,7 +84,6 @@
     --accent-ink: #a3d6bc;
     --accent-soft: #1e3028;
     --on-accent: #0f1a15;
-    --brand-spark: #0f1a15;
     --mark: #5b5020;
     --annotation-line: #f2b84b;
     --danger: #e08d72;
@@ -118,7 +117,6 @@
   --accent-ink: #a3d6bc;
   --accent-soft: #1e3028;
   --on-accent: #0f1a15;
-  --brand-spark: #0f1a15;
   --mark: #5b5020;
   --annotation-line: #f2b84b;
   --danger: #e08d72;
@@ -236,7 +234,6 @@ main.workbench, main.immersive { margin-left: 0; min-height: 100dvh; }
 .nav-rail .rail-item.active, .nav-rail .rail-footer .rail-item { background: var(--pine-ink); color: var(--pine); }
 .nav-rail :focus-visible { outline-color: var(--sun); }
 .nav-rail .brand-mark { background: transparent; color: var(--pine-ink); box-shadow: none; }
-.nav-rail .brand-spark { fill: var(--sun); }
 .nav-rail .brand-mark-svg { width: 40px; height: 40px; }
 .nav-rail .rail-brand { margin-bottom: 14px; }
 @media (max-height: 640px) {

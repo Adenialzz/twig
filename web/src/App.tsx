@@ -105,7 +105,7 @@ export function App({initial}:{initial?:LibraryData}={}) {
   const home=!Object.keys(route).length;
   const breadcrumb=route.page==='journal'?'随笔':home?'总览':route.page==='source-edit'?'编辑原文':route.page==='note-new'?'记一篇笔记':route.page==='annotations'?'批注与阅读笔记':route.page==='graph'?'关系图谱':route.page==='agent'?'工作台':library?.topics.find(t=>t.slug===route.topic)?.name||route.collection||(route.type&&typeFilters[route.type])||'全部资料';
   const title=route.doc?library?.documents.find(d=>d.doc_id===route.doc)?.title:route.path?.split('/').pop()?.replace(/\.md$/,'');
-  useEffect(()=>{document.title=(home?'知识书房':title||breadcrumb)+' · Agent Wiki';},[home,title,breadcrumb]);
+  useEffect(()=>{document.title=(home?'知识书房':title||breadcrumb)+' · twig';},[home,title,breadcrumb]);
   const libraryView=!!library&&!home&&!['journal','graph','agent','annotations','note-new','source-edit'].includes(route.page||'');
   const libraryReading=libraryView&&!!(route.doc||route.path||(route.topic&&!route.list));
   const journalReading=!!library&&route.page==='journal'&&!!route.doc;

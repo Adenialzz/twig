@@ -5,10 +5,10 @@ cd "$(dirname "$0")/.."
 [[ "$(uname -s)" == Darwin ]] || { echo "需要在 macOS 上构建桌面应用。" >&2; exit 1; }
 cargo build --release --locked --manifest-path src-tauri/Cargo.toml
 target="${CARGO_TARGET_DIR:-src-tauri/target}"
-app="$target/Agentic Wiki.app"
+app="$target/twig.app"
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
-install -m 755 "$target/release/agentic-wiki" "$app/Contents/MacOS/agentic-wiki"
-strip -x "$app/Contents/MacOS/agentic-wiki"
+install -m 755 "$target/release/twig" "$app/Contents/MacOS/twig"
+strip -x "$app/Contents/MacOS/twig"
 cp src-tauri/Info.plist "$app/Contents/Info.plist"
 icons="$target/Wiki.iconset"
 mkdir -p "$icons"

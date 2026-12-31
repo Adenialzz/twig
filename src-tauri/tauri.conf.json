@@ -1,5 +1,5 @@
 {
-  "productName": "Agentic Wiki",
+  "productName": "twig",
   "version": "0.1.0",
   "identifier": "local.agentic-wiki.desktop",
   "app": { "windows": [], "security": { "capabilities": [] } },

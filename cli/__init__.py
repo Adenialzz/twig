@@ -1,1 +1,1 @@
-"""Agent Wiki CLI package."""
+"""twig CLI package."""

@@ -1,4 +1,4 @@
-"""agentic-wiki wiki 硬规则 lint。运行：uv run python scripts/lint.py
+"""twig 知识库 硬规则 lint。运行：uv run python scripts/lint.py
 
 覆盖 schema FK、文件系统对齐、卡片小节结构等机械可判的检查。
 语义级检查（卡片是否写得好、相关性是否合理、脉络是否最新）不在此脚本里，由 lint skill 主导。

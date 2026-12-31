@@ -45,7 +45,7 @@ fn open(url: &tauri::Url) {
 
 fn message(text: &str) -> MessageDialog {
     MessageDialog::new()
-        .set_title("Agentic Wiki")
+        .set_title("twig")
         .set_description(text)
 }
 
@@ -115,7 +115,7 @@ fn monitor(app: AppHandle, item: MenuItem<tauri::Wry>, mut previous: Status) {
                             let _ = app
                                 .notification()
                                 .builder()
-                                .title("Agentic Wiki")
+                                .title("twig")
                                 .body(format!(
                                     "Agent 完成 {ok} 轮，异常 {failed} 轮。请到工作台查看结果。"
                                 ))
@@ -146,16 +146,16 @@ fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     menu.remove_at(0)?;
     let application = Submenu::with_items(
         app,
-        "Agentic Wiki",
+        "twig",
         true,
         &[
-            &PredefinedMenuItem::about(app, Some("关于 Agentic Wiki"), None)?,
+            &PredefinedMenuItem::about(app, Some("关于 twig"), None)?,
             &PredefinedMenuItem::separator(app)?,
             &PredefinedMenuItem::services(app, Some("服务"))?,
-            &PredefinedMenuItem::hide(app, Some("隐藏 Agentic Wiki"))?,
+            &PredefinedMenuItem::hide(app, Some("隐藏 twig"))?,
             &PredefinedMenuItem::hide_others(app, Some("隐藏其他应用"))?,
             &PredefinedMenuItem::separator(app)?,
-            &MenuItem::with_id(app, "app-quit", "退出 Agentic Wiki", true, Some("Cmd+Q"))?,
+            &MenuItem::with_id(app, "app-quit", "退出 twig", true, Some("Cmd+Q"))?,
         ],
     )?;
     menu.insert(&application, 0)?;
@@ -200,7 +200,7 @@ fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     let url = tauri::Url::parse(&service.initial.url())?;
     let origin = url.origin();
     WebviewWindowBuilder::new(app, "main", WebviewUrl::External(url.clone()))
-        .title("Agentic Wiki")
+        .title("twig")
         .inner_size(1280., 840.)
         .min_inner_size(780., 540.)
         .center()
@@ -229,7 +229,7 @@ fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
             }
         });
     let status = MenuItem::new(app, "正在连接…", false, None::<&str>)?;
-    let show = MenuItem::with_id(app, "show", "打开知识书房", true, None::<&str>)?;
+    let show = MenuItem::with_id(app, "show", "打开 twig", true, None::<&str>)?;
     let search = MenuItem::with_id(
         app,
         "search",
@@ -259,7 +259,7 @@ fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
         "{owner} · {url}\n知识库    {}\n\n{paths}",
         service.initial.library
     );
-    let quit = MenuItem::with_id(app, "quit", "退出 Agentic Wiki", true, None::<&str>)?;
+    let quit = MenuItem::with_id(app, "quit", "退出 twig", true, None::<&str>)?;
     let line = PredefinedMenuItem::separator(app)?;
     let menu = Menu::with_items(
         app,
@@ -268,7 +268,7 @@ fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     TrayIconBuilder::new()
         .icon(app.default_window_icon().unwrap().clone())
         .menu(&menu)
-        .tooltip("Agentic Wiki")
+        .tooltip("twig")
         .on_menu_event(move |app, event| match event.id.as_ref() {
             "show" => reveal(app, false),
             "search" => reveal(app, true),

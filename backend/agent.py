@@ -120,7 +120,7 @@ class AgentService:
             self.rpc = self.rpc_factory(self.program, self._message, self._disconnected)
             try:
                 self.rpc.call("initialize", {
-                    "clientInfo": {"name": "agent_wiki", "title": "Agent Wiki", "version": "0.1.0"},
+                    "clientInfo": {"name": "agent_wiki", "title": "twig", "version": "0.1.0"},
                     "capabilities": {"experimentalApi": True},
                 })
                 self.rpc.notify("initialized")
@@ -252,7 +252,7 @@ class AgentService:
 
     def _instructions(self):
         return (
-            f"你正在 Agent Wiki 中工作。用中文回复。知识库和当前工作目录为 {self.root}。"
+            f"你正在使用 twig。用中文回复。知识库和当前工作目录为 {self.root}。"
             f"程序在 {self.program}。从程序目录读取 AGENTS.md、.agents/skills、README.md 和脚本。"
             "文档中的 source/、wiki/、journal/ 都相对于知识库。请在程序目录执行 uv 工具，"
             "环境变量 AGENTIC_WIKI_HOME 已指向本库。知识库不要求 Git。\n"

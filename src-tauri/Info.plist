@@ -3,9 +3,9 @@
 <plist version="1.0">
 <dict>
   <key>CFBundleIdentifier</key><string>local.agentic-wiki.desktop</string>
-  <key>CFBundleName</key><string>Agentic Wiki</string>
-  <key>CFBundleDisplayName</key><string>Agentic Wiki</string>
-  <key>CFBundleExecutable</key><string>agentic-wiki</string>
+  <key>CFBundleName</key><string>twig</string>
+  <key>CFBundleDisplayName</key><string>twig</string>
+  <key>CFBundleExecutable</key><string>twig</string>
   <key>CFBundleIconFile</key><string>Wiki</string>
   <key>CFBundlePackageType</key><string>APPL</string>
   <key>CFBundleShortVersionString</key><string>0.1.0</string>

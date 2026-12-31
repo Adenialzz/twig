@@ -66,14 +66,10 @@ export function Icon({name, size = 16}: {name: IconName; size?: number}) {
 }
 export function BrandMark() {
   return <svg className="brand-mark-svg" viewBox="0 0 64 64" width="32" height="32" aria-hidden="true">
-    <path className="brand-spark" d="M32 9.5 L33.6 13.4 L37.5 15 L33.6 16.6 L32 20.5 L30.4 16.6 L26.5 15 L30.4 13.4 Z"/>
-    <path d="M16 24 Q24 22 32 27 Q40 22 48 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" opacity="0.45"/>
-    <path d="M16 24 L22.5 47 L32 34 L41.5 47 L48 24" fill="none" stroke="currentColor" strokeWidth="4" strokeLinecap="round" strokeLinejoin="round"/>
-    <path d="M32 27 L32 34" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" opacity="0.55"/>
-    <circle cx="16" cy="24" r="3.6" fill="currentColor"/>
-    <circle cx="32" cy="34" r="3.8" fill="currentColor"/>
-    <circle cx="48" cy="24" r="3.6" fill="currentColor"/>
-    <circle cx="22.5" cy="47" r="2.6" fill="currentColor"/>
-    <circle cx="41.5" cy="47" r="2.6" fill="currentColor"/>
+    <path d="M17 48C29 41 28 33 35 25M22 26C25 37 36 42 47 34" fill="none" stroke="currentColor" strokeWidth="4.3" strokeLinecap="round" strokeLinejoin="round"/>
+    <path d="M25 31C17 31 12 24 13 15C23 16 29 22 25 31Z" fill="currentColor"/>
+    <circle cx="17" cy="48" r="4.6" fill="currentColor"/>
+    <circle cx="47" cy="34" r="4.6" fill="currentColor"/>
+    <path d="M42.3 9.3Q43 7 43.7 9.3C45 14 46 15 50.7 16.3Q53 17 50.7 17.7C46 19 45 20 43.7 24.7Q43 27 42.3 24.7C41 20 40 19 35.3 17.7Q33 17 35.3 16.3C40 15 41 14 42.3 9.3Z" className="brand-spark"/>
   </svg>;
 }

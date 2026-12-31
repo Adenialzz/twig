@@ -1,4 +1,4 @@
-# <img src="docs/logo.svg" alt="Agent Wiki Logo" width="32" align="absmiddle"> Agent Wiki
+# <img src="docs/logo.svg" alt="twig Logo" width="32" align="absmiddle"> twig
 
 这是一套由 Agent 维护、保存在本地目录的个人知识库。你提供自己的 Markdown 笔记、项目技术文档或感兴趣的外部链接，Agent 阅读并整理成知识卡片、主题脉络和文档关联；之后回答问题时，优先利用这些已经整理好的资料。
 
@@ -93,7 +93,7 @@ Makefile                 # 安装、构建、开发与检查入口
 
 ```bash
 make desktop
-open "src-tauri/target/Agentic Wiki.app"
+open "src-tauri/target/twig.app"
 ```
 
 这是本机签名的自用版。应用绑定构建时的仓库绝对路径，使用仓库的 `.venv`、`web/dist` 和现有 Agent CLI。保留这些文件，移动仓库后重新构建。如果使用自定义端口，在构建时运行 `AGENTIC_WIKI_WEB_PORT=9000 make desktop`。Finder 启动时会补充构建时发现的工具目录、Homebrew 和用户常用路径。菜单栏「查看运行环境」显示后端启动时找到的工具路径，找不到时检查终端 PATH 并重新构建。启动失败时查看 `.agent-wiki/desktop.log`。
