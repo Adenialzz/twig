@@ -35,6 +35,50 @@ async function fixture(page:Page,initial='原始正文',initialSummary='原始�
 }
 async function edit(page:Page){await page.goto('/source-edit?doc=test01');const input=page.getByRole('textbox',{name:'正文',exact:true});await expect(input).toHaveAttribute('contenteditable','true');return input;}
 
+test('顶部操作按内容和导航分组，窄屏能用键盘到达末项且不挤出视口',async({page})=>{
+  await fixture(page);
+  await page.goto('/doc/test01?view=source');
+  const tools=page.getByRole('toolbar',{name:'阅读操作'});
+  const editNote=tools.getByRole('button',{name:'编辑原文'});
+  const floating=tools.getByRole('button',{name:'浮窗编辑阅读笔记'});
+  const focus=tools.getByRole('button',{name:'专注阅读'});
+  await expect(tools.getByRole('button',{name:/批注/})).toBeVisible();
+  await expect(tools.getByRole('button',{name:/上一篇|下一篇/})).toHaveCount(0);
+  await expect(tools.getByRole('link',{name:'围绕此文提问'})).toBeVisible();
+  const actions=tools.locator('a,button');
+  await expect(actions).toHaveCount(5);
+  for(const action of await actions.all()){
+    await expect(action).toHaveAttribute('title',/\S/);
+    await expect(action).toHaveText('');
+    await expect(action.locator('svg')).toHaveCount(1);
+    expect((await action.boundingBox())!.width).toBe((await focus.boundingBox())!.width);
+  }
+  await expect(page.locator('.doc-header').getByRole('link',{name:'打开 Markdown'})).toBeVisible();
+  await editNote.press('ArrowRight');
+  await expect(floating).toBeFocused();
+  await floating.press('End');
+  await expect(focus).toBeFocused();
+  await focus.press('Home');
+  await expect(editNote).toBeFocused();
+  for(const width of [1280,800,690,390,320]){
+    await page.setViewportSize({width,height:760});
+    await expect(focus).toBeInViewport({ratio:1});
+    await expect(editNote).toBeInViewport({ratio:1});
+    await expect(page.getByRole('link',{name:'阅读笔记',exact:true})).toBeInViewport({ratio:1});
+    expect(await page.locator('.reader-bar').evaluate(el=>el.scrollWidth<=el.clientWidth)).toBe(true);
+  }
+  await page.emulateMedia({colorScheme:'dark'});
+  await editNote.click();
+  const formats=page.getByRole('toolbar',{name:'Markdown 格式'});
+  await expect(formats.getByRole('button',{name:'粗体'})).toBeEnabled();
+  await expect(page.getByLabel('更多格式')).toBeInViewport({ratio:1});
+  await expect(page.getByLabel('编辑提示')).toBeInViewport({ratio:1});
+  await page.setViewportSize({width:1280,height:800});
+  const modes=(await page.getByRole('group',{name:'编辑方式'}).boundingBox())!;
+  const toolbar=(await formats.boundingBox())!;
+  expect(modes.y+modes.height/2).toBeCloseTo(toolbar.y+toolbar.height/2,0);
+});
+
 test('编辑原文分别恢复可视模式和源码模式的滚动位置，且源码区随内容自动增高',async({page})=>{
   const state=await fixture(page,Array.from({length:100},(_,i)=>'第 '+i+' 段正文').join('\n\n'));
   await edit(page);
@@ -859,11 +903,14 @@ test('长文滚动时模式栏、工具栏吸顶且底部栏吸底（编辑原�
   await page.route('**/source/external/test/source.md',route=>route.fulfill({body:'快照正文',contentType:'text/plain'}));
   await page.setViewportSize({width:1280,height:800});
   await edit(page);
-  await page.evaluate(()=>window.scrollTo(0,1200));
+  await expect(page.locator('.module-bar')).toHaveCount(0);
+  const scrollBody=page.locator('.editor-scroll-body');
+  await scrollBody.evaluate(el=>el.scrollTop=1200);
+  await expect.poll(()=>scrollBody.evaluate(el=>el.scrollTop)).toBeGreaterThan(1000);
   const topBox=(await page.locator('.editor-sticky-top').boundingBox())!;
   const bottomBox=(await page.locator('.editor-sticky-bottom').boundingBox())!;
-  expect(topBox.y).toBeGreaterThanOrEqual(0);
-  expect(topBox.y).toBeLessThan(5);
+  expect(topBox.y).toBeCloseTo(0,0);
+  expect(topBox.height).toBeLessThanOrEqual(54);
   expect(bottomBox.y+bottomBox.height).toBeGreaterThan(790);
   expect(bottomBox.y+bottomBox.height).toBeLessThanOrEqual(801);
   await expect(page.getByRole('button',{name:'源码',exact:true})).toBeInViewport();
@@ -873,19 +920,18 @@ test('长文滚动时模式栏、工具栏吸顶且底部栏吸底（编辑原�
   await page.getByRole('button',{name:'源码',exact:true}).click();
   const source=page.getByRole('textbox',{name:'正文',exact:true});
   await expect.poll(()=>source.evaluate(el=>el.scrollHeight<=el.clientHeight+1)).toBe(true);
-  await page.evaluate(()=>window.scrollTo(0,1000));
+  await scrollBody.evaluate(el=>el.scrollTop=1000);
   const sourceTop=(await page.locator('.editor-sticky-top').boundingBox())!;
   const sourceBottom=(await page.locator('.editor-sticky-bottom').boundingBox())!;
-  expect(sourceTop.y).toBeGreaterThanOrEqual(0);
-  expect(sourceTop.y).toBeLessThan(5);
+  expect(sourceTop.y).toBe(topBox.y);
+  expect(sourceTop.height).toBe(topBox.height);
   expect(sourceBottom.y+sourceBottom.height).toBeGreaterThan(790);
 
   await page.getByRole('button',{name:'可视',exact:true}).click();
   await page.goto('/doc/test01?view=reading-note');
   await page.getByRole('button',{name:'编辑阅读笔记'}).click();
   await expect(page.getByRole('button',{name:'粗体',exact:true})).toBeEnabled();
-  const reader=page.getByRole('region',{name:'阅读区域'});
-  await reader.evaluate(el=>el.scrollTo({top:1000,behavior:'instant'}));
+  await scrollBody.evaluate(el=>el.scrollTop=1000);
   const barBox=(await page.locator('.reader-bar').boundingBox())!;
   const noteTopBox=(await page.locator('.editor-sticky-top').boundingBox())!;
   const noteBottomBox=(await page.locator('.editor-sticky-bottom').boundingBox())!;
@@ -993,9 +1039,10 @@ test('浮窗工具栏单行不折行、支持停靠到右侧并恢复浮动，�
 
   // Back button on NoteForm: clean leaves directly, dirty asks confirm; discard button only on error.
   await page.setViewportSize({width:1440,height:900});
+  const previousDocument=page.url();
   await page.goto('/note-new');
   await page.getByRole('button',{name:'返回'}).click();
-  await expect(page).toHaveURL(/\/library/);
+  await expect(page).toHaveURL(previousDocument);
 
   await page.goto('/source-edit?doc=note01');
   const input=page.getByRole('textbox',{name:'正文',exact:true});
@@ -1022,8 +1069,8 @@ test('可视工具栏显示当前格式与激活态，表格内显示浮动表�
   await input.locator('p').first().click({position:{x:10,y:10}});
   await expect(page.getByRole('combobox',{name:'段落格式'})).toHaveValue('heading-0');
   await expect(page.getByRole('button',{name:'粗体',exact:true})).toHaveAttribute('aria-pressed','false');
-  await page.keyboard.press('End');
-  await page.keyboard.press('ArrowLeft');
+  // 单击行内格式会打开原地编辑框，这里验证选中文字对应的工具栏状态。
+  await input.getByText('粗体词',{exact:true}).selectText();
   await expect(page.getByRole('button',{name:'粗体',exact:true})).toHaveAttribute('aria-pressed','true');
 
   // 「更多格式」只保留插入类
@@ -1065,7 +1112,7 @@ test('源码辅助（Tab缩进/列表引用自动续写/原生撤销）、宽屏
   await expect(source).toHaveValue('- 第一项\n- 第二项');
   await page.keyboard.press('ControlOrMeta+z');
   await expect(source).toHaveValue('- 第一项\n  - 第二项');
-  await page.keyboard.press('End');
+  await source.evaluate((el:HTMLTextAreaElement)=>el.setSelectionRange(el.value.length,el.value.length));
   await page.keyboard.press('Enter');
   await expect(source).toHaveValue('- 第一项\n  - 第二项\n  - ');
   await page.keyboard.press('Enter');
@@ -1177,11 +1224,12 @@ test('整页编辑实时显示目录、滚屏保持可见、点击跳转不遮�
   await expect(toc).toBeVisible();
   await expect(toc.locator('.toc-links button')).toHaveText(['第一节','重复章节','重复章节','末尾子节']);
 
-  // 长文滚屏时目录保持在视口顶部可见
-  await page.evaluate(()=>window.scrollTo(0,1200));
+  // 只有正文滚动，目录和工具栏贴着窗口上沿。
+  const scrollBody=page.locator('.editor-scroll-body');
+  await scrollBody.evaluate(el=>el.scrollTop=1200);
+  await expect.poll(()=>scrollBody.evaluate(el=>el.scrollTop)).toBeGreaterThan(1000);
   const tocBox=(await toc.boundingBox())!;
-  expect(tocBox.y).toBeGreaterThanOrEqual(0);
-  expect(tocBox.y).toBeLessThan(10);
+  expect(tocBox.y).toBeCloseTo(0,0);
 
   // 可视模式点击第 2 个同名标题：滚动到吸顶栏下方不被遮挡，并定位光标
   await toc.locator('.toc-links button').nth(2).click();
@@ -1196,12 +1244,12 @@ test('整页编辑实时显示目录、滚屏保持可见、点击跳转不遮�
   // 源码模式：实时增删标题更新目录，点击第 2 个同名标题将光标定到该行且外层平滑滚动
   await page.getByRole('button',{name:'源码',exact:true}).click();
   const source=page.getByRole('textbox',{name:'正文',exact:true});
-  await page.evaluate(()=>window.scrollTo(0,0));
+  await scrollBody.evaluate(el=>el.scrollTop=0);
   await toc.locator('.toc-links button').nth(2).click();
   await expect.poll(()=>source.evaluate((el:HTMLTextAreaElement)=>el.selectionStart)).toBe(
     await source.evaluate((el:HTMLTextAreaElement)=>el.value.lastIndexOf('## ·新字重复章节')),
   );
-  await expect.poll(()=>page.evaluate(()=>window.scrollY)).toBeGreaterThan(200);
+  await expect.poll(()=>scrollBody.evaluate(el=>el.scrollTop)).toBeGreaterThan(200);
 
   // 动态删除所有标题 -> 目录消失；加回标题 -> 目录立即恢复
   const savedText=await source.inputValue();

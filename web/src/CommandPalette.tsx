@@ -3,7 +3,7 @@ import {Icon, type IconName} from './Icon';
 import {label} from './library';
 import {href, navigate} from './route';
 import {useSearch} from './useSearch';
-import {Highlight} from './reader/Reader';
+import {Highlight} from './Search';
 import {recentReads, viewNames} from './reader/recentReads';
 import type {Library, Route} from './types';
 

@@ -6,6 +6,15 @@ import {buildLibrary} from '../library';
 const json=(results:unknown)=>new Response(JSON.stringify({results}),{headers:{'Content-Type':'application/json'}});
 beforeEach(()=>{Element.prototype.scrollTo=vi.fn();Element.prototype.scrollIntoView=vi.fn();});
 afterEach(()=>{cleanup();vi.unstubAllGlobals();});
+it('shows only the note excerpt and omits a preview that repeats the title',()=>{
+  const data=structuredClone(library);
+  data.documents[0].summary='正文预览（待整理）：今天的记录';
+  data.documents[1].summary='正文预览（待整理）：相关资料';
+  render(<LibraryPage library={data} route={{page:'library',list:'1'}}/>);
+  expect(screen.getByText('今天的记录')).toBeTruthy();
+  expect(screen.queryByText(/正文预览（待整理）/)).toBeNull();
+  expect(screen.getByRole('heading',{name:'相关资料'}).closest('a')?.querySelector('p')).toBeNull();
+});
 it('defaults to latest updates by actual instant with unknown dates last',()=>{
   const data=structuredClone(library);
   data.documents[0].updated_at='2026-10-28T09:00:00+08:00';
@@ -34,7 +43,7 @@ it('filters article documents and opens their local original',async()=>{
   expect(screen.queryByText(/草稿或共识状态以原文元信息为准/)).toBeNull();
   expect(screen.queryByRole('combobox',{name:'按资料类型筛选'})).toBeNull();
 });
-it('separates local articles from external articles without topics in filters and labels',()=>{
+it('distinguishes local and external articles in filters without repeating the type on list rows',()=>{
   const data=structuredClone(library);
   data.documents[0]={...data.documents[0],doc_type:'article',source:'source/articles/文章.md'};
   data.documents[1]={...data.documents[1],doc_type:'external_resource',resource_type:'article',topics:[],source:'https://example.com/article'};
@@ -51,7 +60,9 @@ it('separates local articles from external articles without topics in filters an
   expect(screen.queryByRole('heading',{name:'测试笔记',level:3})).toBeNull();
   expect(screen.getByRole('option',{name:'全部外部资料'})).toHaveProperty('value','external_resource');
   expect(screen.queryByRole('option',{name:'专题文章'})).toBeNull();
-  expect(screen.getAllByText('文章').length).toBeGreaterThan(0);
+  expect(screen.getByRole('heading',{name:'文章',level:2})).toBeTruthy();
+  const item=screen.getByRole('link',{name:/相关资料/});
+  expect(item.querySelector('.item-meta')?.textContent).toBe('收录 2026.10.04');
 });
 it('shows the translation tab only for snapshots with a registered translation',async()=>{
   const data=structuredClone(library);

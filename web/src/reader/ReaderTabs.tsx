@@ -1,6 +1,7 @@
 import {storageKey} from '../libraryScope';
 import {tabStorage} from '../desktop';
 import {Icon,type IconName} from '../Icon';
+import {Home} from './Home';
 import {createContext,Suspense,useEffect,useLayoutEffect,useRef,useState,type ReactNode} from 'react';
 import {createPortal,flushSync} from 'react-dom';
 import {CommandPalette} from '../CommandPalette';
@@ -10,12 +11,31 @@ import type {Library,Route} from '../types';
 type Tab={id:number;title?:string;route:Route;loaded?:boolean};
 type State={tabs:Tab[];active:number;sidebar:Route};
 type Save=()=>Promise<boolean>;
-export const ReaderTab=createContext<{active:boolean;setTitle?:(title:string)=>void;register?:(save:Save)=>()=>void}>({active:true});
+export const ReaderTab=createContext<{
+  active:boolean;
+  setTitle?:(title:string)=>void;
+  register?:(save:Save)=>()=>void;
+  setTabSlot?:(slot:HTMLDivElement|null)=>void;
+}>({active:true});
 export const Workspace=createContext<{
-  showList:boolean;collapsed:boolean;setCollapsed:React.Dispatch<React.SetStateAction<boolean>>;
+  showList:boolean;selectedTopic?:string;collapsed:boolean;setCollapsed:React.Dispatch<React.SetStateAction<boolean>>;
   panels:(render:(route:Route,active:boolean)=>ReactNode)=>ReactNode;
 }|null>(null);
 const storage='wiki.readerTabs.v1';
+
+// 首次展开或换篇时定位到选中项，单纯收起再展开则保留用户浏览到的位置。
+export function useListPosition(collapsed:boolean,doc:string|undefined,index:number){
+  const list=useRef<HTMLElement>(null);
+  const previous=useRef<Element|null>(null);
+  useLayoutEffect(()=>{
+    if(collapsed)return;
+    const item=list.current?.querySelector('.document-item[aria-current="page"]')??null;
+    if(item!==previous.current)item?.scrollIntoView({block:'nearest'});
+    previous.current=item;
+  },[collapsed,doc,index]);
+  return list;
+}
+
 function isDocument(route:Route){
   return !!(route.doc||route.path||(route.topic&&!route.list));
 }
@@ -40,7 +60,7 @@ function tabLabel({route,title}:Tab,library:Library):{name:string;kind:string;ic
   return {name,kind:'卡片',icon:'card'};
 }
 
-export function ReaderTabs({route,library,render,immersive,onSidebar,tabSlot,collapsed,setCollapsed}:{collapsed:boolean;setCollapsed:React.Dispatch<React.SetStateAction<boolean>>;tabSlot?:HTMLElement|null;route:Route;library:Library;render:(route:Route)=>ReactNode;immersive?:boolean;onSidebar?:(route:Route)=>void}){
+export function ReaderTabs({route,library,render,immersive,onSidebar,tabSlot,collapsed,setCollapsed,desktop=true}:{collapsed:boolean;setCollapsed:React.Dispatch<React.SetStateAction<boolean>>;desktop?:boolean;tabSlot?:HTMLElement|null;route:Route;library:Library;render:(route:Route)=>ReactNode;immersive?:boolean;onSidebar?:(route:Route)=>void}){
   const [state,setState]=useState(()=>restore(route));
   const [palette,setPalette]=useState(false);
   const reading=isDocument(route);
@@ -50,25 +70,54 @@ export function ReaderTabs({route,library,render,immersive,onSidebar,tabSlot,col
     title:!reading||t.route.doc===route.doc?t.title:undefined,loaded:true}:t);
   if(!tabs.length&&reading)tabs.push({id:active,route,loaded:true});
   const selected=tabs.find(t=>t.id===active)?.route;
+  const listOpen=desktop&&!collapsed&&!immersive;
+  const strip=useRef<HTMLDivElement>(null);
+  const [inlineSlot,setInlineSlot]=useState<HTMLDivElement|null>(null);
+  const single=desktop&&tabs.length===1&&!immersive;
+  const target=desktop?(single?inlineSlot:null):tabSlot;
   const sidebarKey=href(sidebar);
   useLayoutEffect(()=>{onSidebar?.(sidebar);},[sidebarKey,onSidebar]);
+  // 切换阅读内容才收起浮层。筛选后恢复文档 URL 时，所选标签和正文都没变。
+  const selectedHref=selected&&href(selected);
+  useLayoutEffect(()=>{setCollapsed(reading);},[active,selectedHref,setCollapsed]);
   useLayoutEffect(()=>{
     setState({tabs,active,sidebar});
-    // 桌面上筛选只更新左栏，地址栏继续指向正在阅读的文档。
-    if(!reading&&selected&&window.matchMedia?.('(min-width: 761px)').matches){
-      history.replaceState(history.state,'',href(selected));
+    // list=1 也用于延迟提交的搜索和筛选，不让它们重新打开已关闭的浮层。
+    if(!reading&&!route.list)setCollapsed(false);
+    if(!reading&&selectedHref&&desktop){
+      history.replaceState(history.state,'',selectedHref);
       window.dispatchEvent(new Event('reader-tab'));
     }
-  },[href(route)]);
+  },[href(route),desktop]);
+  function dismissList(){
+    setCollapsed(true);
+    const trigger=document.querySelector<HTMLElement>('[aria-controls="reader-list"]')
+      ??strip.current?.querySelector<HTMLElement>('[aria-selected="true"], :scope > button')
+      ??document.querySelector<HTMLElement>('.nav-rail [aria-label="搜索资料"]');
+    trigger?.focus({preventScroll:true});
+  }
+  useEffect(()=>{
+    if(!listOpen)return;
+    function escape(event:KeyboardEvent){
+      if(event.key!=='Escape'||event.isComposing||event.defaultPrevented||document.querySelector('dialog[open],[aria-modal="true"]'))return;
+      // 浮层先响应 Esc，避免同时清空检索词或关闭下层编辑器。
+      event.preventDefault();
+      event.stopPropagation();
+      dismissList();
+    }
+    window.addEventListener('keydown',escape,true);
+    return ()=>window.removeEventListener('keydown',escape,true);
+  },[listOpen]);
   const saves=useRef(new Map<number,Save>());
   const drag=useRef<number|null>(null);
-  const strip=useRef<HTMLDivElement>(null);
   const latest=useRef({tabs,active});
   useLayoutEffect(()=>{
     latest.current={tabs,active};
     tabStorage().setItem(storageKey(storage),JSON.stringify({active,sidebar,tabs:tabs.map(({id,route,title})=>({id,route,title}))}));
   });
-  useLayoutEffect(()=>{strip.current?.querySelector('[aria-selected=true]')?.scrollIntoView({block:'nearest',inline:'nearest'});},[active,tabSlot]);
+  useLayoutEffect(()=>{
+    if(!single)strip.current?.querySelector('[aria-selected=true]')?.scrollIntoView({block:'nearest',inline:'nearest'});
+  },[active,single,tabSlot]);
   function select(next:Tab[],id:number){
     const target=next.find(t=>t.id===id);
     flushSync(()=>{
@@ -93,7 +142,10 @@ export function ReaderTabs({route,library,render,immersive,onSidebar,tabSlot,col
     const index=current.tabs.findIndex(t=>t.id===id);
     if(!original||index<0||!strip.current||href(current.tabs[index].route)!==href(original.route))return;
     const rest=current.tabs.filter(t=>t.id!==id);
-    if(!rest.length)select([],0);
+    if(!rest.length){
+      select([],0);
+      setCollapsed(true);
+    }
     else select(rest,current.active===id?rest[Math.min(index,rest.length-1)].id:current.active);
   }
   useEffect(()=>{
@@ -130,15 +182,16 @@ export function ReaderTabs({route,library,render,immersive,onSidebar,tabSlot,col
     if(!showList&&!tabs.some(t=>t.loaded&&(t.route.page==='journal')===journal))return null;
     const doc=(selected?.page==='journal')===journal?selected?.doc:undefined;
     const listRoute:Route={...(showList?sidebar:{page:journal?'journal':'library',list:'1'}),doc};
-    return <Workspace.Provider value={{showList,collapsed,setCollapsed,panels:pane=>
-      tabs.map(t=>t.loaded&&(t.route.page==='journal')===journal&&<ReaderTab.Provider key={t.id} value={{active:t.id===active,setTitle:title=>{
+    const selectedTopic=selected&&!selected.doc&&!selected.path?selected.topic:undefined;
+    return <Workspace.Provider value={{showList,selectedTopic,collapsed:desktop&&collapsed,setCollapsed,panels:pane=>
+      tabs.map(t=>t.loaded&&(t.route.page==='journal')===journal&&<ReaderTab.Provider key={t.id} value={{active:t.id===active,setTabSlot:single?setInlineSlot:undefined,setTitle:title=>{
         if(t.title===title)return;
         setState(current=>({...current,tabs:current.tabs.map(item=>item.id===t.id?{...item,title,route:t.route}:item)}));
       },register:save=>{
         saves.current.set(t.id,save);
         return ()=>{saves.current.delete(t.id);};
       }}}>
-        <div className="reader-panel" role="tabpanel" hidden={t.id!==active}><Suspense fallback={<div className="loading">正在加载页面…</div>}>{pane(t.route,t.id===active)}</Suspense></div>
+        <div className="reader-panel" role="tabpanel" hidden={t.id!==active} inert={listOpen}><Suspense fallback={<div className="loading">正在加载页面…</div>}>{pane(t.route,t.id===active)}</Suspense></div>
       </ReaderTab.Provider>)
     }}><Suspense fallback={null}>{render(listRoute)}</Suspense></Workspace.Provider>;
   }
@@ -156,23 +209,36 @@ export function ReaderTabs({route,library,render,immersive,onSidebar,tabSlot,col
             next.splice(tabs.indexOf(t),0,item);
             setState({tabs:next,active,sidebar});
           }}>
-          <button role="tab" aria-label={title} aria-selected={active===t.id} title={title} onClick={()=>select(tabs,t.id)}>
+          <button role="tab" aria-label={title} aria-selected={active===t.id} title={title} onClick={()=>{setCollapsed(true);select(tabs,t.id);}}>
             <Icon name={icon} size={15}/><span>{name}</span>
           </button>
           <button className="tab-close" aria-label={'关闭 '+title} title="关闭标签页（⌥W）" onClick={()=>void close(t.id)}><Icon name="close" size={14}/></button>
         </div>;
       })}
-      {collapsed&&!tabs.length&&<button aria-label="展开资料列表" onClick={()=>setCollapsed(false)}><Icon name="sidebar"/></button>}
-      <button aria-label="新建标签页" onClick={()=>setPalette(true)}><Icon name="plus"/></button>
+      <button aria-label="新建标签页" title="新建标签页" onClick={()=>setPalette(true)}><Icon name="plus"/></button>
     </div>
   );
   return <div className={'library tab-workspace'+(reading?' has-reading':'')+(collapsed?' list-collapsed':'')+(immersive?' immersive':'')}>
-    <div className="reading-layout">
+    {/* 桌面单篇共用阅读工具栏。多篇或没有阅读工具栏的编辑、错误页使用独立标签栏。 */}
+    {(!desktop||tabs.length>0)&&(target?createPortal(tabBar,target):tabBar)}
+    <div className="reading-layout" onClick={event=>{
+      if(!listOpen||event.metaKey||event.ctrlKey||event.shiftKey||event.altKey)return;
+      if((event.target as Element).closest('.document-item[aria-current="page"]')){
+        // 重选当前资料仅关闭浮层，保留原文、译文或阅读笔记视图。
+        event.preventDefault();
+        dismissList();
+      }
+    }}>
+    {listOpen&&<button type="button" className="list-backdrop" tabIndex={-1} aria-label="关闭列表浮层" onClick={dismissList}/>}
     {group(false)}
     {group(true)}
-    {tabSlot?createPortal(tabBar,tabSlot):tabBar}
-    {!tabs.length&&<div className="reader-empty"><div className="empty"><Icon name="library" size={32}/><h2>从左侧选择文档</h2><button onClick={()=>setPalette(true)}>搜索资料</button></div></div>}
-    {palette&&<CommandPalette library={library} onClose={()=>setPalette(false)} onSelect={next=>isDocument(next)?open(next):navigate(next)}/>}
+    {desktop&&!tabs.length&&<div className="workspace-home" inert={listOpen} aria-hidden={listOpen||undefined}>
+      <Home library={library} onShowList={()=>setCollapsed(false)}/>
+    </div>}
+    {palette&&<CommandPalette library={library} onClose={()=>setPalette(false)} onSelect={next=>{
+      if(isDocument(next))open(next);
+      else{setCollapsed(false);navigate(next);}
+    }}/>}
     </div>
   </div>;
 }

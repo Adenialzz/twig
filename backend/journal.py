@@ -3,11 +3,13 @@ import hashlib
 import json
 import logging
 import re
+from functools import lru_cache
 from pathlib import Path
 from threading import Lock
 
 from backend.agent import AgentError
 from backend.file_writes import write_files
+from backend.preview import markdown_lines
 
 _lock = Lock()
 _id = re.compile(r"[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}")
@@ -18,6 +20,17 @@ def _entry(path):
     header, body = raw.decode().split("\n---\n", 1)
     title = json.loads(header.removeprefix("---\ntitle: "))
     return dict(title=title, body=body, revision=hashlib.sha256(raw).hexdigest())
+
+
+@lru_cache(maxsize=512)
+def _preview(title, prefix):
+    lines = markdown_lines(prefix)
+    first = next(lines, "")
+    if title and first == title:
+        first = next(lines, "")
+    # 无标题随笔用第一条可见行充当列表标题。
+    text = " ".join([first, *lines]) if title else first
+    return text[:120].rstrip()
 
 
 def journal(root: Path, entry_id=None, payload=None):
@@ -35,7 +48,8 @@ def journal(root: Path, entry_id=None, payload=None):
                 except (ValueError, UnicodeDecodeError):
                     logging.warning("Skipping malformed journal entry: %s", path.name)
                     continue
-                preview = next((line.strip()[:120] for line in entry["body"].splitlines() if line.strip()), "")
+                # 列表在自动保存后会刷新，只解析并缓存每篇开头的一小段。
+                preview = _preview(entry["title"].strip(), entry["body"][:2048])
                 rows.append(dict(id=path.stem, title=entry["title"], preview=preview,
                                  modified=path.stat().st_mtime))
             return sorted(rows, key=lambda row: row["modified"], reverse=True)

@@ -20,8 +20,13 @@ export function RecentAnnotations({library}:{library:Library}) {
   const [filter,setFilter]=useState<'all'|'annotation'|'summary'>('all');
   const visible=items?.filter(entry=>filter==='all'||entry.kind===filter);
   return <section className="recent-annotations" aria-label="批注与阅读笔记">
-    <header className="recent-annotations-heading"><div><h1>批注与阅读笔记</h1><p>按最近修改时间，回看划线、评论与自己的阅读笔记。</p></div><button className="ghost-button" onClick={reload}><Icon name="history"/>刷新</button></header>
-    <div className="recent-activity-filters" role="group" aria-label="记录类型">{(['all','annotation','summary'] as const).map((value,index)=><button key={value} className="ghost-button" aria-pressed={filter===value} onClick={()=>setFilter(value)}>{['全部','批注','阅读笔记'][index]}</button>)}</div>
+    <header className="recent-annotations-heading"><h1>批注与阅读笔记</h1></header>
+    <div className="recent-activity-filters">
+      <div className="mode-switch" role="group" aria-label="记录类型">
+        {(['all','annotation','summary'] as const).map((value,index)=><button type="button" key={value} aria-pressed={filter===value} onClick={()=>setFilter(value)}>{['全部','批注','阅读笔记'][index]}</button>)}
+      </div>
+      <button type="button" className="icon-button" aria-label="刷新" title="刷新" onClick={reload}><Icon name="refresh"/></button>
+    </div>
     {error?<p role="alert" className="annotation-error">记录读取失败：{error}</p>:items===undefined?<div className="loading">正在读取记录…</div>:!visible?.length?<div className="annotation-empty"><Icon name="underline" size={24}/><strong>暂无相关记录</strong><p>阅读时添加划线、评论，或在“阅读笔记”中记录理解。</p></div>:<div className="recent-annotations-list">{visible.map(entry=>{
       if(entry.kind==='summary'){
         const item=entry.item,doc=library.documents.find(doc=>doc.doc_id===item.doc_id);

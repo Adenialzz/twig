@@ -1,14 +1,15 @@
-import {Workspace} from './ReaderTabs';
+import {Workspace,useListPosition} from './ReaderTabs';
 import {recordRead} from './recentReads';
+import {ReaderBar} from './ReaderBar';
 import {ReadingShell} from './ReadingShell';
 import {loadBilingualMode, saveBilingualMode, type BilingualMode} from './bilingual';
 import {useContext,useCallback, useEffect, useMemo, useRef, useState, type CSSProperties} from 'react';
-import {bodyText,colors,date,fileURL,label,resourceTypeNames,typeFilters,matchesType} from '../library';
+import {bodyText,byLatestUpdate,colors,date,fileURL,label,resourceTypeNames,typeFilters,matchesType} from '../library';
 import {href,navigate} from '../route';
 import {useReadingPosition} from './useReadingPosition';
 import {useReadingChrome} from './useReadingChrome';
 import {Markdown} from '../Markdown';
-import {Search} from '../Search';
+import {Highlight,Search} from '../Search';
 import {FloatingSummary,Summary} from './Summary';
 import {Icon} from '../Icon';
 import {useSearch} from '../useSearch';
@@ -20,11 +21,6 @@ const topicStyle=(library:Library,slug:string)=>({'--topic-color':colors[library
 function TopicChip({library,slug}: {library:Library;slug:string}) {
   return <a className="topic-chip" style={topicStyle(library,slug)} href={href({page:'library',topic:slug})}>{library.topics.find(t=>t.slug===slug)?.name || slug}</a>;
 }
-export function Highlight({text,ranges=[]}: {text:string;ranges?:[number,number][]}) {
-  let cursor=0;
-  const parts=ranges.map(([start,end],i)=>{const before=text.slice(cursor,start);cursor=end;return <span key={i}>{before}<mark>{text.slice(start,end)}</mark></span>;});
-  return <>{parts}{text.slice(cursor)}</>;
-}
 const LIST_BATCH = 80;
 export function LibraryPage({library,libraryVersion=0,route,onDocumentUpdated,immersive=false,onImmersiveChange,onChromeHiddenChange}: {library:Library;libraryVersion?:number;route:Route;onDocumentUpdated?:(docId:string, updatedAt:string)=>void;immersive?:boolean;onImmersiveChange?:(value:boolean)=>void;onChromeHiddenChange?:(hidden:boolean)=>void}) {
   const workspace=useContext(Workspace);
@@ -33,6 +29,7 @@ export function LibraryPage({library,libraryVersion=0,route,onDocumentUpdated,im
   const listCollapsed=workspace?.collapsed??localCollapsed;
   const setListCollapsed=workspace?.setCollapsed??setLocalCollapsed;
   const topic=library.topics.find(t=>t.slug===route.topic);
+  const guideSelected=workspace?workspace.selectedTopic===route.topic:!route.doc&&!route.path&&!route.list;
   const title=topic?.name || route.collection || (route.type && typeFilters[route.type]) || '全部资料';
   const query=(route.q||'').trim(),search=useSearch(library,route);
   const hits=useMemo(()=>new Map(search.hits.map((hit,i)=>[hit.doc_id,{...hit,rank:i}])),[search.hits]);
@@ -42,45 +39,40 @@ export function LibraryPage({library,libraryVersion=0,route,onDocumentUpdated,im
     && matchesType(doc,route.type) && (!query || hits.has(doc.doc_id)))
     .sort((a,b)=>{
       if(sort==='relevance'&&query)return hits.get(a.doc_id)!.rank-hits.get(b.doc_id)!.rank;
+      if(sort==='updated')return byLatestUpdate(a,b);
       const byTitle=a.title.localeCompare(b.title,'zh-CN');
       if(sort==='title')return byTitle;
-      if(sort==='updated'){
-        if(!a.updated_at)return b.updated_at?1:byTitle;
-        if(!b.updated_at)return -1;
-        return Date.parse(b.updated_at)-Date.parse(a.updated_at)||byTitle;
-      }
       return b.ingested_at.localeCompare(a.ingested_at)||byTitle;
     }),[library.documents,route.topic,route.collection,route.type,query,hits,sort]);
   const reading=route.doc || route.path || (topic && !route.list);
   const docRoute=useCallback((doc:DocumentView)=>({...route,doc:doc.doc_id,view:'',path:'',anchor:'',annotation:'',summary:'',list:''}),[route]);
   const index=results.findIndex(doc=>doc.doc_id===route.doc);
-  const prev=index>0?results[index-1]:undefined,next=reading?results[index+1]:undefined;
+  const prev=index>0?results[index-1]:undefined,next=reading&&index>=0?results[index+1]:undefined;
   const [visibleCount,setVisibleCount]=useState(LIST_BATCH);
   useEffect(()=>{setVisibleCount(Math.max(LIST_BATCH,index+20));},[route.topic,route.collection,route.type,query,sort]);
   useEffect(()=>{if(index>=visibleCount)setVisibleCount(index+20);},[index,visibleCount]);
-  const list=useRef<HTMLElement>(null);
-  useEffect(()=>{list.current?.querySelector('.document-item.active')?.scrollIntoView({block:'nearest'});},[route.doc,route.topic,listCollapsed]);
+  const list=useListPosition(listCollapsed,route.doc,index);
   useEffect(()=>{
     if(!active)return;
     const onKey=(event:KeyboardEvent)=>{
-      if(event.metaKey||event.ctrlKey||event.altKey||(event.target as HTMLElement).closest('input,textarea,select,[contenteditable]'))return;
+      if(event.defaultPrevented||event.isComposing||event.metaKey||event.ctrlKey||event.altKey||(event.target as HTMLElement).closest('input,textarea,select,[contenteditable]'))return;
       if(event.key==='j'&&next)navigate(docRoute(next));
       else if(event.key==='k'&&prev)navigate(docRoute(prev));
-      else if(event.key===']')setListCollapsed(collapsed=>!collapsed);
+      else if(event.key===']'&&!event.repeat&&!immersive&&!document.querySelector('dialog[open]'))setListCollapsed(collapsed=>!collapsed);
     };
     document.addEventListener('keydown',onKey);
     return ()=>document.removeEventListener('keydown',onKey);
-  },[active,next,prev,docRoute]);
+  },[active,next,prev,docRoute,immersive]);
   const visibleResults=results.slice(0,visibleCount);
   const externalScope=route.type==='external_resource'||(route.type||'').startsWith('resource:');
   const singleTypeScope=route.type==='user_note'||route.type==='article';
   const scopeText=[topic?.name, route.collection, route.type && typeFilters[route.type]].filter(Boolean).join(' · ');
   const searchAll=()=>navigate({page:'library',q:route.q,list:'1'},true);
   const directory=(
-      <section ref={list} className="document-list" aria-label="资料列表">
+      <section ref={list} className="document-list" id={workspace?'reader-list':undefined} hidden={workspace?.collapsed} aria-label="资料列表">
         <header className="list-head">
-          <div className="list-label"><h2>{route.q?(scopeText?`在「${scopeText}」中搜索`:'匹配资料'):title}</h2><span className="list-count">{results.length} 篇</span>{(route.type==='user_note'||route.collection)&&<a className="icon-button" aria-label="记一篇笔记" title="记一篇笔记" href={href({page:'note-new',...(route.collection?{collection:route.collection}:{})})}><Icon name="plus"/></a>}<button className="icon-button desktop-list-toggle" aria-label="收起资料列表" title="收起资料列表（]）" onClick={()=>setListCollapsed(true)}><Icon name="sidebar"/></button></div>
-          <Search value={route.q} onSearch={q=>navigate({...route,page:'library',q,sort:'',doc:'',path:'',view:'',anchor:'',list:'1'},true)}/>
+          <div className="list-label"><h2>{route.q?(scopeText?`在「${scopeText}」中搜索`:'匹配资料'):title}</h2><span className="list-count">{results.length} 篇</span>{(route.type==='user_note'||route.collection)&&<a className="icon-button" aria-label="记一篇笔记" title="记一篇笔记" href={href({page:'note-new',...(route.collection?{collection:route.collection}:{})})}><Icon name="plus"/></a>}{!workspace&&<button className="icon-button desktop-list-toggle" aria-label="收起资料列表" title="收起资料列表（]）" onClick={()=>setListCollapsed(true)}><Icon name="sidebar"/></button>}</div>
+          <Search key={href({type:route.type,topic:route.topic,collection:route.collection})} value={route.q} onSearch={q=>navigate({...route,page:'library',q,sort:'',doc:'',path:'',view:'',anchor:'',list:'1'},true)}/>
           {query&&scopeText&&<div className="search-scope"><span>仅搜「{scopeText}」</span><button type="button" className="text-link" onClick={searchAll}>改搜全库</button></div>}
           <div className="list-filters">
             <select aria-label="按主题筛选" value={route.topic || ''} onChange={event=>navigate({...route,topic:event.target.value,doc:'',path:'',view:'',anchor:'',list:'1'})}><option value="">全部主题</option>{library.topics.map(t=><option key={t.slug} value={t.slug}>{t.name}</option>)}</select>
@@ -94,12 +86,16 @@ export function LibraryPage({library,libraryVersion=0,route,onDocumentUpdated,im
           const el=event.currentTarget;
           if(visibleCount<results.length && el.scrollTop+el.clientHeight>=el.scrollHeight-240)setVisibleCount(c=>c+LIST_BATCH);
         }}>
-          {topic && !route.q && !route.type && <a className={'document-item topic-guide'+(!route.doc&&!route.path?' active':'')} style={topicStyle(library,topic.slug)} href={href({...route,doc:'',view:'',list:'',path:'',anchor:''})}><div className="kicker">主题脉络</div><h3>{topic.name}</h3><p>串联本主题的方法、区别与适用边界。</p></a>}
-          {visibleResults.map(doc=><a key={doc.doc_id} className={'document-item'+(route.doc===doc.doc_id?' active':'')} aria-current={route.doc===doc.doc_id?'page':undefined} href={href(docRoute(doc))}>
-            <h3>{doc.title}</h3>
-            <p><Highlight text={query?hits.get(doc.doc_id)!.snippet:doc.summary} ranges={query?hits.get(doc.doc_id)!.highlights:[]}/></p>
-            <div className="item-meta"><span className="badge">{label(doc)}</span><span>{doc.updated_at?`更新 ${date(doc.updated_at)}`:`收录 ${date(doc.ingested_at)}`}</span></div>
-          </a>)}
+          {topic && !route.q && !route.type && <a className={'document-item topic-guide'+(guideSelected?' active':'')} aria-current={guideSelected?'page':undefined} style={topicStyle(library,topic.slug)} href={href({...route,doc:'',view:'',list:'',path:'',anchor:''})}><div className="kicker">主题脉络</div><h3>{topic.name}</h3><p>串联本主题的方法、区别与适用边界。</p></a>}
+          {visibleResults.map(doc=>{
+            const hit=query?hits.get(doc.doc_id):undefined;
+            const preview=hit?.snippet??doc.summary.replace(/^正文预览（待整理）：\s*/, '');
+            return <a key={doc.doc_id} className={'document-item'+(route.doc===doc.doc_id?' active':'')} aria-current={route.doc===doc.doc_id?'page':undefined} href={href(docRoute(doc))}>
+              <h3>{doc.title}</h3>
+              {preview&&(hit||preview!==doc.title)&&<p><Highlight text={preview} ranges={hit?.highlights}/></p>}
+              <div className="item-meta">{doc.updated_at?`更新 ${date(doc.updated_at)}`:`收录 ${date(doc.ingested_at)}`}</div>
+            </a>;
+          })}
           {visibleCount<results.length&&<button className="ghost-button list-more" onClick={()=>setVisibleCount(c=>c+LIST_BATCH)}>显示更多（剩余 {results.length-visibleCount} 篇）</button>}
           {search.loading&&<div className="loading" role="status">正在搜索…</div>}
           {search.error&&<div className="empty error" role="alert">搜索失败：{search.error}</div>}
@@ -108,7 +104,7 @@ export function LibraryPage({library,libraryVersion=0,route,onDocumentUpdated,im
       </section>
   );
   const pane=(route:Route,active:boolean)=>
-    <Reader key={route.doc||route.path||route.topic} library={library} libraryVersion={libraryVersion} route={route} active={active} topic={library.topics.find(t=>t.slug===route.topic)} listCollapsed={listCollapsed} onExpandList={()=>setListCollapsed(false)} onDocumentUpdated={onDocumentUpdated} immersive={immersive} onImmersiveChange={onImmersiveChange} onChromeHiddenChange={onChromeHiddenChange} steps={{prev,next,go:doc=>navigate(docRoute(doc))}}/>;
+    <Reader key={route.doc||route.path||route.topic} library={library} libraryVersion={libraryVersion} route={route} active={active} topic={library.topics.find(t=>t.slug===route.topic)} listCollapsed={!workspace&&listCollapsed} onExpandList={()=>setListCollapsed(false)} onDocumentUpdated={onDocumentUpdated} immersive={immersive} onImmersiveChange={onImmersiveChange} onChromeHiddenChange={onChromeHiddenChange}/>;
   if(workspace)return <>{active&&directory}{workspace.panels(pane)}</>;
   return <div className={'library'+(reading?' has-reading':'')+(listCollapsed?' list-collapsed':'')+(immersive?' immersive':'')}>
     <div className="reading-layout">
@@ -117,8 +113,7 @@ export function LibraryPage({library,libraryVersion=0,route,onDocumentUpdated,im
     </div>
   </div>;
 }
-type Steps={prev?:DocumentView;next?:DocumentView;go:(doc:DocumentView)=>void};
-function Reader({active,library,libraryVersion=0,route,topic,listCollapsed,onExpandList,steps,onDocumentUpdated,immersive=false,onImmersiveChange,onChromeHiddenChange}: {active:boolean;library:Library;libraryVersion?:number;route:Route;topic?:TopicView;listCollapsed?:boolean;onExpandList?:()=>void;steps:Steps;onDocumentUpdated?:(docId:string, updatedAt:string)=>void;immersive?:boolean;onImmersiveChange?:(value:boolean)=>void;onChromeHiddenChange?:(hidden:boolean)=>void}) {
+function Reader({active,library,libraryVersion=0,route,topic,listCollapsed,onExpandList,onDocumentUpdated,immersive=false,onImmersiveChange,onChromeHiddenChange}: {active:boolean;library:Library;libraryVersion?:number;route:Route;topic?:TopicView;listCollapsed?:boolean;onExpandList?:()=>void;onDocumentUpdated?:(docId:string, updatedAt:string)=>void;immersive?:boolean;onImmersiveChange?:(value:boolean)=>void;onChromeHiddenChange?:(hidden:boolean)=>void}) {
   const readingNote=route.view==='reading-note'||route.summary==='1';
   useEffect(()=>{if(route.summary==='1'){const {summary:_,...rest}=route;navigate({...rest,view:'reading-note'},true);}},[route.summary]);
   const doc=library.documents.find(d=>d.doc_id===route.doc),translated=route.view==='translation',source=route.view==='source'||translated;
@@ -188,28 +183,27 @@ function Reader({active,library,libraryVersion=0,route,topic,listCollapsed,onExp
       : !title ? <div className="reader-empty"><div className="empty"><Icon name="library" size={32}/><h2>从一篇资料开始</h2><p>在左侧选择一篇资料，<br/>阅读知识卡片，或深入原文。</p>{listCollapsed&&onExpandList&&<button onClick={onExpandList}>展开资料列表</button>}</div></div>
       : <>
         <div className="reading-progress" ref={progress} aria-hidden="true"/>
-        <div className="reader-bar" ref={bar}>
-          <button className="mobile-back" onClick={()=>navigate({...route,doc:'',path:'',view:'',anchor:'',list:'1'})}><Icon name="back"/>列表</button>
-          {listCollapsed&&!immersive&&onExpandList&&<button className="icon-button desktop-list-toggle" aria-label="展开资料列表" title="展开资料列表（]）" onClick={onExpandList}><Icon name="sidebar"/></button>}
-          {doc ? <>
-            <div className="view-tabs" aria-label="阅读版本"><a className={!source&&!readingNote?'active':''} aria-current={!source&&!readingNote?'page':undefined} href={href({...route,view:'',summary:'',anchor:'',annotation:''})}>知识卡片</a>{(doc.resource_type!=='git_repo'||!!snapshot)&&<a className={source&&!translated?'active':''} aria-current={source&&!translated?'page':undefined} href={href({...route,view:'source',summary:'',anchor:'',annotation:''})}>{doc.resource_type==='git_repo'?'正文':external?'原文快照':'原文'}</a>}{snapshot?.translation&&<a className={translated?'active':''} aria-current={translated?'page':undefined} href={href({...route,view:'translation',summary:'',anchor:'',annotation:''})}>中文译文</a>}<a className={readingNote?'active':''} aria-current={readingNote?'page':undefined} href={href({...route,view:'reading-note',summary:'',anchor:'',annotation:''})}>阅读笔记</a></div>
-            {!readingNote&&<FloatingSummary docId={doc.doc_id} library={library} onDocumentUpdated={onDocumentUpdated}/>}
-            <div className="reader-actions">
-              {!readingNote&&doc.doc_type==='user_note'&&<button className="ghost-button" aria-label="编辑原文" title="编辑原文" onClick={()=>navigate({...route,page:'source-edit',doc:doc.doc_id,view:'',anchor:'',annotation:'',saved:''})}><Icon name="note" size={14}/><span className="button-label">编辑原文</span></button>}
-              <a className="ghost-button" target="_blank" rel="noopener noreferrer" href={external?doc.source:fileURL(doc.source)} aria-label={external?'访问原站':'打开 Markdown'} title={external?'访问原站':'打开 Markdown'}><span className="button-label">{external?'访问原站':'打开 Markdown'}</span><Icon name="external" size={14}/></a>
-              <a className="ghost-button accent" href={href({page:'agent',context:doc.doc_id})} aria-label="围绕此文提问" title="围绕此文提问"><Icon name="agent" size={14}/><span className="button-label">围绕此文提问</span></a>
-            </div>
-          </> : <span className="kicker">{topic&&!route.path?'主题脉络':'本地文档'}</span>}
-          <div className="doc-steps">
-            <button className="icon-button" disabled={!steps.prev} aria-label="上一篇" title={steps.prev?`上一篇：${steps.prev.title}（K）`:'已是第一篇'} onClick={()=>steps.go(steps.prev!)}><Icon name="up"/></button>
-            <button className="icon-button" disabled={!steps.next} aria-label="下一篇" title={steps.next?`下一篇：${steps.next.title}（J）`:'已是最后一篇'} onClick={()=>steps.go(steps.next!)}><Icon name="down"/></button>
-          </div>
-          {onImmersiveChange&&<button type="button" className={'icon-button focus-toggle'+(immersive?' active':'')} aria-pressed={immersive} aria-label={immersive?'退出专注阅读':'专注阅读'} title={immersive?'退出专注阅读（F / Esc）':'专注阅读（F）'} onClick={()=>onImmersiveChange(!immersive)}><Icon name={immersive?'shrink':'fit'}/></button>}
+        <ReaderBar ref={bar} immersive={immersive} onImmersiveChange={onImmersiveChange}
+          onBack={()=>navigate({...route,doc:'',path:'',view:'',anchor:'',list:'1'})}
+          listName="资料列表" onExpandList={listCollapsed?onExpandList:undefined}
+          view={doc?
+            <nav className="view-tabs mode-switch" aria-label="阅读版本">
+              <a className={!source&&!readingNote?'active':''} aria-current={!source&&!readingNote?'page':undefined} href={href({...route,view:'',summary:'',anchor:'',annotation:''})}>知识卡片</a>
+              {(doc.resource_type!=='git_repo'||!!snapshot)&&<a className={source&&!translated?'active':''} aria-current={source&&!translated?'page':undefined} href={href({...route,view:'source',summary:'',anchor:'',annotation:''})}>{doc.resource_type==='git_repo'?'正文':external?'原文快照':'原文'}</a>}
+              {snapshot?.translation&&<a className={translated?'active':''} aria-current={translated?'page':undefined} href={href({...route,view:'translation',summary:'',anchor:'',annotation:''})}>中文译文</a>}
+              <a className={readingNote?'active':''} aria-current={readingNote?'page':undefined} href={href({...route,view:'reading-note',summary:'',anchor:'',annotation:''})}>阅读笔记</a>
+            </nav>
+            : <span className="kicker">{topic&&!route.path?'主题脉络':'本地文档'}</span>}>
+          {!readingNote&&doc?.doc_type==='user_note'&&<button type="button" className="icon-button" aria-label="编辑原文" title="编辑原文" onClick={()=>navigate({...route,page:'source-edit',doc:doc.doc_id,view:'',anchor:'',annotation:'',saved:''})}><Icon name="edit"/></button>}
+          {!readingNote&&doc&&<FloatingSummary docId={doc.doc_id} library={library} onDocumentUpdated={onDocumentUpdated}/>}
           <div className="reader-annotations" ref={setAnnotationTarget}/>
-        </div>
+          {doc&&<a className="icon-button" href={href({page:'agent',context:doc.doc_id})} aria-label="围绕此文提问" title="围绕此文提问"><Icon name="agent"/></a>}
+        </ReaderBar>
         <div className={'reader-inner'+(bilingualSource&&bilingualMode==='side'?' bilingual-side':'')}>
           <header className="doc-header">
-            {doc ? <div className="doc-kicker"><span className="badge">{label(doc)}</span>{doc.collections?.map(name=><a key={name} href={href({page:'library',collection:name})}>资料集：{name}</a>)}</div>
+            {doc ? <div className="doc-kicker"><span className="badge">{label(doc)}</span>{doc.collections?.map(name=><a key={name} href={href({page:'library',collection:name})}>资料集：{name}</a>)}
+              <a className="doc-origin" target="_blank" rel="noopener noreferrer" href={external?doc.source:fileURL(doc.source)}>{external?'访问原站':'打开 Markdown'}<Icon name="external" size={13}/></a>
+            </div>
               : !route.path && topic && <div className="doc-kicker"><span className="badge">主题脉络</span><span>{topic.count} 篇关联资料</span></div>}
             <h1>{title}</h1>
             {doc&&<div className="doc-metadata">

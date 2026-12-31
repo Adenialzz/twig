@@ -10,14 +10,14 @@ import {library} from '../testFixtures';
 const readerCss=readFileSync(resolve(__dirname,'reader.css'),'utf8');
 beforeEach(()=>{Element.prototype.scrollTo=vi.fn();Element.prototype.scrollIntoView=vi.fn();history.replaceState(null,'','/');localStorage.clear();});
 afterEach(()=>{cleanup();vi.useRealTimers();vi.unstubAllGlobals();});
-it('steps through the current list order with buttons and j/k',()=>{
-  render(<LibraryPage library={library} route={{doc:'abc123'}}/>);
-  expect((screen.getByRole('button',{name:'上一篇'}) as HTMLButtonElement).disabled).toBe(true);
+it('keeps j/k navigation without showing previous and next buttons',()=>{
+  const view=render(<LibraryPage library={library} route={{doc:'abc123'}}/>);
+  expect(screen.queryByRole('button',{name:/上一篇|下一篇/})).toBeNull();
   fireEvent.keyDown(document.body,{key:'j'});
   expect(location.pathname).toContain('/doc/def456');
-  history.replaceState(null,'','/');
-  fireEvent.click(screen.getByRole('button',{name:'下一篇'}));
-  expect(location.pathname).toContain('/doc/def456');
+  view.rerender(<LibraryPage library={library} route={{doc:'def456'}}/>);
+  fireEvent.keyDown(document.body,{key:'k'});
+  expect(location.pathname).toContain('/doc/abc123');
 });
 it('refetches current document only when libraryVersion increments',async()=>{
   const fetchMock=vi.fn(async(url:string)=>{
@@ -131,7 +131,29 @@ it('toggles immersive bar reveal on empty-area tap without interfering with link
   expect(onImmersiveChange).toHaveBeenCalledWith(false);
 });
 
+it('shares the desktop reading bar with one tab and puts workspace actions in the rail',async()=>{
+  history.replaceState(null,'','/doc/abc123');
+  vi.stubGlobal('fetch',vi.fn(async(url:string)=>url.startsWith('/api/annotations')
+    ?Response.json([]):new Response('# 测试正文')));
+  const {container}=render(<App initial={{...library,requires_login:true}}/>);
+  expect(container.querySelector('.module-bar')).toBeNull();
+  expect(screen.getByRole('link',{name:'工作台'}).closest('.rail-footer')).toBeTruthy();
+  expect(screen.getByRole('button',{name:'退出登录'}).closest('form')?.getAttribute('action')).toBe('/logout');
+  const tab=()=>screen.getByRole('tablist',{name:'打开的资料'});
+  expect(tab().closest('.reader-bar')).toBeTruthy();
+  fireEvent.keyDown(window,{key:'f'});
+  expect(container.querySelector('.nav-rail')).toBeNull();
+  expect(container.querySelector('.reader-bar .reader-tabs')).toBeNull();
+  fireEvent.keyDown(window,{key:'Escape'});
+  expect(tab().closest('.reader-bar')).toBeTruthy();
+  fireEvent.click(screen.getByRole('button',{name:/关闭 卡片/}));
+  await waitFor(()=>expect(screen.queryByRole('tablist')).toBeNull());
+  fireEvent.click(screen.getByRole('button',{name:'搜索资料'}));
+  expect(screen.getByPlaceholderText('搜索全库资料…')).toBeTruthy();
+});
+
 it('toggles focus mode via f/Escape in App, hides shell chrome, and marks mobile reading',async()=>{
+  vi.stubGlobal('matchMedia',()=>({matches:false,addEventListener:vi.fn(),removeEventListener:vi.fn()}));
   history.replaceState(null,'','/doc/abc123');
   vi.stubGlobal('fetch',vi.fn(async(url:string)=>{
     if(url==='/api/library')return new Response(JSON.stringify(library),{headers:{'Content-Type':'application/json'}});

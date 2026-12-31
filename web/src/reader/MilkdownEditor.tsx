@@ -1,4 +1,5 @@
 import {useEffect,useLayoutEffect,useRef,useState,useImperativeHandle,type Ref} from 'react';
+import {Toolbar} from './Toolbar';
 import {createPortal} from 'react-dom';
 import type {EditorOptions,EditorRuntime,ToolbarState} from './editorRuntime';
 import type {MarkdownEditorHandle} from './MarkdownEditor';
@@ -95,21 +96,20 @@ export function MilkdownEditor({ref,onFallback,onPendingChange,onReady,onEdited,
     const title=shortcut?`${label}（${shortcut}）`:label;
     return <button key={action} type="button" aria-label={label} title={title} aria-pressed={pressed} disabled={!ready||options.disabled} onMouseDown={event=>event.preventDefault()} onClick={()=>run(action)}><Icon name={icon} size={17}/>{showLabel&&<span>{label}</span>}</button>;
   }
-  const toolbar=<div className={compact?'editor-toolbar compact':'editor-toolbar'} role="toolbar" aria-label="Markdown 格式">
+  const toolbar=<Toolbar className={compact?'editor-toolbar compact':'editor-toolbar'} label="Markdown 格式">
     <div className="editor-toolbar-scroll">
-      <div className="editor-tool-group">
+      <div className="editor-tool-group" role="group" aria-label="文字格式">
         <span className="editor-block-style"><select aria-label="段落格式" title={`段落格式（${modKey}${altKey}0–6）`} value={toolbarState.block} disabled={!ready||options.disabled} onChange={event=>{if(event.target.value)run(event.target.value);}}>
           <option value="" disabled>段落</option><option value="heading-0">正文</option>{[1,2,3,4,5,6].map(level=><option key={level} value={`heading-${level}`}>标题 {level}</option>)}
         </select><Icon name="down" size={12}/></span>
         {tool('bold','粗体','bold',false,toolbarState.bold)}{tool('italic','斜体','italic',false,toolbarState.italic)}
       </div>
-      <div className="editor-tool-group">
+      <div className="editor-tool-group" role="group" aria-label="列表与引用">
         {tool('bullet','无序列表','bullet',false,toolbarState.bullet)}{tool('ordered','有序列表','ordered',false,toolbarState.ordered)}{tool('task','任务列表','task',false,toolbarState.task)}{tool('quote','引用','quote',false,toolbarState.quote)}
       </div>
-      <div className="editor-tool-group">
+      <div className="editor-tool-group" role="group" aria-label="插入">
         {(['link','image','math'] as const).map((kind,index)=><button key={kind} type="button" aria-label={['链接','图片','公式'][index]} title={['链接','图片','公式'][index]} disabled={!ready||options.disabled} onMouseDown={event=>event.preventDefault()} onClick={()=>edit(kind)}><Icon name={kind==='math'?'formula':kind} size={17}/></button>)}
       </div>
-      {!compact&&<div className="editor-tool-group editor-history">{tool('undo','撤销','undo')}{tool('redo','重做','redo')}</div>}
     </div>
     <details ref={menu} className="editor-more" onKeyDown={event=>{if(event.key==='Escape'&&menu.current?.open){event.preventDefault();event.stopPropagation();menu.current.open=false;menu.current.querySelector('summary')?.focus();}}}>
       <summary aria-label="更多格式" title="更多格式" aria-disabled={!ready||options.disabled} onClick={event=>{if(!ready||options.disabled)event.preventDefault();}}><Icon name="more" size={18}/></summary>
@@ -118,7 +118,8 @@ export function MilkdownEditor({ref,onFallback,onPendingChange,onReady,onEdited,
         <div className="editor-menu-grid">{tool('strike','删除线','strike',true,toolbarState.strike)}{tool('inline-code','行内代码','code',true,toolbarState.inlineCode)}{tool('code','代码块','code',true)}{tool('table','插入表格','table',true)}</div>
       </div>
     </details>
-  </div>;
+    {!compact&&<div className="editor-tool-group editor-history" role="group" aria-label="编辑历史">{tool('undo','撤销','undo')}{tool('redo','重做','redo')}</div>}
+  </Toolbar>;
   const showTableBar=ready&&toolbarState.inTable&&focused&&!options.disabled;
   return <div className="milkdown-editor">
     {toolbarTarget?createPortal(toolbar,toolbarTarget):toolbar}

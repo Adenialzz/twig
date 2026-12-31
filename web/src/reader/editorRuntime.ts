@@ -280,7 +280,8 @@ export async function createEditor(root:HTMLElement,initial:EditorOptions){
       });
       if(targetPos<0)return null;
       view.dispatch(view.state.tr.setSelection(TextSelection.near(view.state.doc.resolve(targetPos+1))));
-      view.dom.focus({preventScroll:true});
+      // 从目录返回时同步 ProseMirror 的选区，避免再次输入落到旧光标处。
+      view.focus();
       const dom=view.nodeDOM(targetPos);
       return dom instanceof HTMLElement?dom:null;
     },

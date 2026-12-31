@@ -79,7 +79,7 @@ export function useAnnotations(root:RefObject<HTMLElement|null>,key:string|undef
   if(!key)return null;
   const ordered=[...items].sort((a,b)=>(positions.get(a.id)??Infinity)-(positions.get(b.id)??Infinity));
   const visible=active.length?ordered.filter(i=>active.includes(i.id)):ordered;
-  const toggle=<button className="annotation-button annotation-toggle" aria-label={`批注（${items.length}）`} title="查看本页划线和评论" aria-expanded={open} onClick={()=>{setOpen(!open);setActive([]);setComposing(false);}}><Icon name="comment"/><span className="annotation-toggle-label">批注</span><span className="annotation-count">{items.length}</span></button>;
+  const toggle=<button type="button" className={toolbarTarget?'icon-button':'annotation-button annotation-toggle'} aria-label={`批注（${items.length}）`} title={`批注（${items.length}）`} aria-expanded={open} onClick={()=>{setOpen(!open);setActive([]);setComposing(false);}}><Icon name="comment"/>{!toolbarTarget&&<span>批注</span>}{items.length>0&&<span className="annotation-count">{items.length}</span>}</button>;
   return <>
     {toolbarTarget?createPortal(toggle,toolbarTarget):toolbarTarget===undefined?<div className="annotations-tools">{toggle}<span className="annotation-hint">{loaded?'选中文字可划线或评论':error?'':'正在读取批注…'}</span></div>:null}
     {error&&!open&&<p role="alert" className="annotation-error">批注操作失败：{error}</p>}

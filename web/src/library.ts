@@ -8,6 +8,12 @@ export const typeFilters: Record<string, string> = {...typeNames,...Object.fromE
 export const label = (doc: WikiDocument) => doc.doc_type==='external_resource' && doc.resource_type ? resourceTypeNames[doc.resource_type] : typeNames[doc.doc_type];
 export const matchesType = (doc: WikiDocument, kind?: string) => !kind || (kind.startsWith('resource:') ? doc.doc_type==='external_resource' && doc.resource_type===kind.slice(9) : doc.doc_type===kind);
 export const date = (value?: string) => value ? value.slice(0,10).replaceAll('-','.') : '日期未记录';
+export function byLatestUpdate(a:WikiDocument,b:WikiDocument) {
+  if(!a.updated_at && b.updated_at)return 1;
+  if(a.updated_at && !b.updated_at)return -1;
+  const diff=a.updated_at && b.updated_at ? Date.parse(b.updated_at)-Date.parse(a.updated_at) : 0;
+  return diff || a.title.localeCompare(b.title,'zh-CN');
+}
 export const fileURL = (path: string) => '/' + path.split('/').map(encodeURIComponent).join('/');
 export const topicDetail = (description: string) => description.replace(/^[^：:]*[：:]\s*/, '');
 export function buildLibrary(data: LibraryData): Library {

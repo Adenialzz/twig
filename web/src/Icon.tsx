@@ -1,5 +1,6 @@
 const paths = {
   archive: 'M3 4h18v5H3zM5 9v11h14V9M10 13h4',
+  logout: 'M9 3H4v18h5M9 12h12m-5-5 5 5-5 5',
   trash: 'M3 6h18M9 6V3h6v3M5 6l1 15h12l1-15M10 10v7M14 10v7',
   refresh: 'M20 11a8 8 0 0 0-14-4L3 10m0-6v6h6m-5 3a8 8 0 0 0 14 4l3-3m0 6v-6h-6',
   note: 'M12 4H4v16h15v-8M10 15l1-4 8-8 3 3-8 8z',

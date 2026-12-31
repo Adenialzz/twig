@@ -223,16 +223,17 @@ export function MarkdownEditor({ref,value,onChange,label,placeholder,path,librar
     <div className="editor-sticky-top">
       <header className="editor-header">
         {headerStart&&<div className="editor-header-start">{headerStart}</div>}
-        <div className="editor-modes" aria-label="编辑方式">
-          <button type="button" aria-pressed={!preview&&mode==='visual'} disabled={disabled} onClick={()=>switchMode('visual')}><Icon name="edit" size={14}/>可视</button>
-          <button type="button" aria-pressed={!preview&&mode==='source'} disabled={disabled} onClick={()=>switchMode('source')}><Icon name="code" size={14}/>源码</button>
-          {library&&<button type="button" aria-pressed={preview} disabled={disabled} onClick={togglePreview}><Icon name="eye" size={14}/>{previewLabel}</button>}
+        <div className="editor-modes mode-switch" role="group" aria-label="编辑方式">
+          <button type="button" aria-pressed={!preview&&mode==='visual'} disabled={disabled} onClick={()=>switchMode('visual')}>可视</button>
+          <button type="button" aria-pressed={!preview&&mode==='source'} disabled={disabled} onClick={()=>switchMode('source')}>源码</button>
+          {library&&<button type="button" aria-pressed={preview} disabled={disabled} onClick={togglePreview}>{previewLabel}</button>}
         </div>
+        {!preview&&mode==='visual'&&<div ref={setToolbarTarget} className="editor-toolbar-slot"/>}
         <div className="editor-header-actions">
           {showSplit&&<button type="button" className="ghost-button editor-split-toggle" aria-pressed={splitActive} disabled={disabled} onClick={toggleSplit}><Icon name="sidebar" size={14}/>分栏</button>}
           <details ref={help} className="editor-help"
             onKeyDown={event=>{if(event.key==='Escape'&&event.currentTarget.open){event.preventDefault();event.stopPropagation();event.currentTarget.open=false;event.currentTarget.querySelector('summary')?.focus();}}}>
-            <summary title="快捷键与语法速查"><Icon name="help" size={15}/><span>编辑提示</span></summary>
+            <summary aria-label="编辑提示" title="快捷键与语法速查"><Icon name="help"/></summary>
             <div className="editor-cheatsheet">
               <strong>快捷键速查</strong>
               <dl>
@@ -256,7 +257,6 @@ export function MarkdownEditor({ref,value,onChange,label,placeholder,path,librar
           </details>
         </div>
       </header>
-      {!preview&&mode==='visual'&&<div ref={setToolbarTarget} className="editor-toolbar-slot"/>}
     </div>
     <div ref={bodyPane} className="editor-scroll-body">
       <div className="editor-canvas">

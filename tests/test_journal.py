@@ -27,6 +27,22 @@ class JournalTests(unittest.TestCase):
             journal(self.root, self.entry_id, {"title": "旧版", "body": "冲突", "revision": "stale"})
         self.assertEqual(caught.exception.status, 409)
 
+    def test_preview_omits_duplicate_title_and_keeps_source_intact(self):
+        body = "## 今日随笔\n\n### 散步\n\n沿着**河边**走，见[路线](https://example.org/map)。"
+        saved = journal(self.root, self.entry_id, {"title": "今日随笔", "body": body, "revision": ""})
+        row, = journal(self.root)
+        self.assertEqual(row["title"], "今日随笔")
+        self.assertEqual(row["preview"], "散步 沿着河边走，见路线。")
+        self.assertEqual(journal(self.root, self.entry_id), saved)
+        self.assertEqual(saved["body"], body)
+
+    def test_untitled_preview_uses_first_visible_line_and_refreshes_after_edit(self):
+        body = "---\n\n```md\n## 示例\n```\n\n> **第一行**\n> 第二行"
+        saved = journal(self.root, self.entry_id, {"title": "", "body": body, "revision": ""})
+        self.assertEqual(journal(self.root)[0]["preview"], "第一行")
+        journal(self.root, self.entry_id, {"title": "", "body": "## " + "字" * 199997, "revision": saved["revision"]})
+        self.assertEqual(journal(self.root)[0]["preview"], "字" * 120)
+
     def test_rejects_bad_id_symlink_and_malformed_entry(self):
         with self.assertRaises(AgentError):
             journal(self.root, "../escape")

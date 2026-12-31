@@ -39,6 +39,22 @@ it('retains a failed draft and does not duplicate a saved record on refresh retr
   fireEvent.click(screen.getByRole('button',{name:'刷新并打开'}));
   await waitFor(()=>expect(refresh).toHaveBeenCalledTimes(2));expect(fetch).toHaveBeenCalledTimes(2);
 });
+it('uses the corrected quick note after validation rejects the first attempt',async()=>{
+  const fetch=vi.fn().mockResolvedValueOnce({ok:false,status:400,json:async()=>({error:'请填写标题之外的正文。'})})
+    .mockResolvedValue(response(created));
+  vi.stubGlobal('fetch',fetch);
+  const quick={onClose:vi.fn(),onBusy:vi.fn()};
+  render(<NoteForm quick={quick} refresh={async()=>{}}/>);
+  const body=screen.getByLabelText('正文');
+  fireEvent.change(body,{target:{value:'# 自己的总结'}});
+  fireEvent.click(screen.getByRole('button',{name:'保存笔记'}));
+  await screen.findByRole('alert');
+  fireEvent.change(body,{target:{value:'修正后的正文'}});
+  fireEvent.keyDown(body,{key:'Enter',ctrlKey:true});
+  await waitFor(()=>expect(quick.onClose).toHaveBeenCalledOnce());
+  expect(fetch).toHaveBeenCalledTimes(2);
+  expect(JSON.parse(fetch.mock.calls[1][1].body).content).toBe('修正后的正文');
+});
 it('autosaves one record and flushes newer input before completing',async()=>{
   let complete!:(value:unknown)=>void;
   const fetch=vi.fn().mockImplementationOnce(()=>new Promise(resolve=>{complete=resolve;}))

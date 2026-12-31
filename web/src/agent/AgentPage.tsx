@@ -18,9 +18,9 @@ const names={codex:'Codex',dsh:'DeepSeek Harness',agy:'Antigravity'};
 const shortNames={codex:'Codex',dsh:'DSH',agy:'AGY'};
 const statuses={running:'正在执行',waiting:'等待你的回复',verifying:'正在检查本轮改动',completed:'本轮完成',interrupted:'已停止',failed:'执行失败'};
 
-export function AgentPage({onDeleted,onProject,library,route,draft,onDraft,onAccepted,refresh,moduleSwitch,headerActions}: {
+export function AgentPage({onDeleted,onProject,library,route,draft,onDraft,onAccepted,refresh,wikiLink,headerActions}: {
   library:Library;route:Route;draft:Draft;onDraft:(change:Partial<Draft>)=>void;onAccepted:(threadId:string,pending:PendingMessage)=>void;refresh:()=>Promise<void>;
-  onDeleted:(id:string)=>void;onProject:(name:string)=>void;moduleSwitch?:ReactNode;headerActions?:ReactNode;
+  onDeleted:(id:string)=>void;onProject:(name:string)=>void;wikiLink:ReactNode;headerActions?:ReactNode;
 }) {
   const threadId=route.thread;
   const saved=localStorage.getItem('wiki.runtime');
@@ -245,20 +245,20 @@ export function AgentPage({onDeleted,onProject,library,route,draft,onDraft,onAcc
   const statusText=(ready?(codex?'已连接':'已安装'):!data?'正在加载…':codex?data.connection_error||'正在连接…':'未安装')
     +(record?.archived?' · 已归档，发送消息后自动恢复':record?' · '+statuses[record.state]:'');
 
-  const switchInHeader=sidebarCollapsed||isMobile;
+  const linkInHeader=isMobile?!historyOpen:sidebarCollapsed;
 
   return <div className={'agent-view'+(sidebarCollapsed?' sidebar-collapsed':'')+(filesOpen?' files-open':'')}>
     {historyOpen&&<button className="agent-history-backdrop" aria-label="关闭会话历史" onClick={()=>setHistoryOpen(false)}/>}
     <aside id="agent-history" className={'agent-history'+(historyOpen?' open':'')}>
-      {moduleSwitch&&!switchInHeader&&<div className="agent-sidebar-nav">{moduleSwitch}</div>}
-      <div className="agent-sidebar-body">
       <div className="agent-sidebar-top">
+        {!linkInHeader&&wikiLink}
         <a className="agent-new-session" href={href({page:'agent'})} onClick={event=>{
           if(!threadId&&pendingBusy){event.preventDefault();return;}
           setHistoryOpen(false);
           if(!threadId)onDraft({text:'',skills:[],pending:undefined});
         }}><Icon name="plus" size={16}/>新建会话</a>
       </div>
+      <div className="agent-sidebar-body">
       <div className="agent-sidebar-search">
         <Icon name="search" size={14}/>
         <input type="search" aria-label="筛选会话" placeholder="筛选项目或会话…" value={filter} onChange={event=>setFilter(event.target.value)}/>
@@ -296,24 +296,24 @@ export function AgentPage({onDeleted,onProject,library,route,draft,onDraft,onAcc
     <section className={'agent-main'+(welcome?' is-new':'')} aria-label="Agent 对话">
       <header className="agent-header">
         <div className="agent-header-left">
+          {linkInHeader&&wikiLink}
           <button type="button" className="agent-sidebar-toggle" aria-label={sidebarCollapsed?'展开侧边栏':'收起侧边栏'} title={(sidebarCollapsed?'展开侧边栏':'收起侧边栏')+' ([)'} aria-expanded={!sidebarCollapsed} aria-controls="agent-history" onClick={()=>setSidebarCollapsed(value=>!value)}>
             <Icon name="sidebar" size={16}/>
           </button>
-          <button type="button" className="agent-history-toggle" aria-expanded={historyOpen} aria-controls="agent-history" onClick={()=>setHistoryOpen(!historyOpen)}>
-            <Icon name="history" size={15}/>历史
+          <button type="button" className="agent-history-toggle" aria-label="历史" title="会话历史" aria-expanded={historyOpen} aria-controls="agent-history" onClick={()=>setHistoryOpen(!historyOpen)}>
+            <Icon name="history" size={15}/><span>历史</span>
           </button>
-          {moduleSwitch&&switchInHeader&&<div className="agent-header-switch">{moduleSwitch}</div>}
           <div className="agent-header-identity">
-            <span className="agent-header-title">{threadId?(record?.title||'正在载入…'):'新建会话'}</span>
-            <span className="agent-header-badge"><Icon name="project" size={12}/>{threadId&&!record?'…':workspace}</span>
+            <span className="agent-header-title" title={record?.title}>{threadId?(record?.title||'正在载入…'):'新建会话'}</span>
+            <span className="agent-header-badge" title={workspace}><Icon name="project" size={12}/><span>{threadId&&!record?'…':workspace}</span></span>
             {record?.archived&&<span className="agent-header-badge archived">已归档</span>}
           </div>
         </div>
         <div className="agent-header-right">
-          <div className="agent-connection" role="status">
+          <div className="agent-connection" role="status" title={statusText}>
             <span className={'agent-status-dot'+(dotTone?' '+dotTone:'')}/>
             <span>{statusText}</span>
-            {(connectionError||data&&!ready)&&<button type="button" onClick={retry}>重新连接</button>}
+            {(connectionError||data&&!ready)&&<button type="button" aria-label="重新连接" title="重新连接" onClick={retry}><Icon name="refresh" size={15}/><span>重新连接</span></button>}
           </div>
           <button type="button" className={'agent-files-toggle'+(filesOpen?' active':'')}
             aria-label={filesOpen?'收起文件栏':'打开文件栏'}

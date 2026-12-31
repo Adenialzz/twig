@@ -48,6 +48,34 @@ class ReaderTests(unittest.TestCase):
         self.assertEqual(snapshot["version"], "v1")
         self.assertEqual(snapshot["fetched_at"], "2026-10-05")
 
+    def test_card_summary_extracts_visible_text_before_joining_lines(self):
+        text = """# 文章
+
+## TL;DR
+
+### 设计 **取舍**
+> **结论：**采用 [C#](https://example.org/wiki/C_(Sharp)) 和 `user_id`。
+
+- [x] 记录 #42
+
+```python
+print("不要显示")
+```
+
+| 方案 | 结果 |
+| --- | --- |
+| A | 可用 |
+
+## 关联资料
+不属于摘要。
+"""
+        self.assertEqual(server.card_summary(text), "设计 取舍 结论：采用 C# 和 user_id。 记录 #42 方案 结果 A 可用")
+
+    def test_note_preview_preserves_pending_status_without_markdown_or_footer(self):
+        text = "## TL;DR\n\n正文预览（待整理）：## 小标题\n- **正文**\n\n[完整原文](<../../source/notes/a.md>)\n"
+        self.assertEqual(server.card_summary(text), "正文预览（待整理）：小标题 正文")
+        self.assertEqual(server.card_summary("## TL;DR\n### " + "字" * 400), "字" * 300)
+
     def test_search_data_reuses_cards_and_tracks_file_changes(self):
         with patch.object(server, "snapshot_metadata", side_effect=AssertionError("search read a snapshot")):
             self.snapshot("aaaaaa", "无需读取")

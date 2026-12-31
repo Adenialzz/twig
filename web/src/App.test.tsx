@@ -10,6 +10,7 @@ let fetchMock:ReturnType<typeof vi.fn>;
 const json=(data:unknown)=>new Response(JSON.stringify(data),{headers:{'Content-Type':'application/json'}});
 beforeEach(()=>{
   localStorage.clear();
+  sessionStorage.clear();
   localStorage.setItem('wiki.editorMode','source');
   state=structuredClone(agentState);
   history.replaceState(null,'','/agent?mode=query');
@@ -17,6 +18,12 @@ beforeEach(()=>{
   fetchMock=vi.fn((url:string,options?:RequestInit)=>{
     if(url==='/api/agent/skills')return Promise.resolve(json({skills:[],errors:[]}));
     if(url==='/api/library')return Promise.resolve(json(library));
+    if(url==='/wiki/cards/abc123-test.md')return Promise.resolve(new Response('笔记卡片正文'));
+    if(url==='/source/notes/test.md')return Promise.resolve(new Response('笔记原文正文'));
+    if(url.startsWith('/api/annotations?'))return Promise.resolve(json([]));
+    if(url.startsWith('/api/search?'))return Promise.resolve(json({results:[]}));
+    if(url==='/api/journal')return Promise.resolve(json([{id:'entry',title:'测试随笔',preview:'随笔正文',modified:1}]));
+    if(url==='/api/journal?id=entry')return Promise.resolve(json({title:'测试随笔',body:'随笔正文',revision:'r1'}));
     if(url==='/api/agent/models?runtime=agy')return Promise.resolve(json({models:[
       {model:'gemini-4-hydrogen-high',name:'Gemini 4 Hydrogen (High)'},
       {model:'gemini-4-hydrogen-low',name:'Gemini 4 Hydrogen (Low)'},
@@ -38,7 +45,7 @@ beforeEach(()=>{
   vi.stubGlobal('fetch',fetchMock);
 });
 afterEach(()=>{cleanup();vi.unstubAllGlobals();});
-it('opens all personal notes and their single creation form',async()=>{
+it('switches between a note and a link in the same dialog without leaving the notes list',async()=>{
   history.replaceState(null,'','/library');
   render(<App/>);
   await screen.findByRole('heading',{name:'全部资料',level:2});
@@ -49,12 +56,140 @@ it('opens all personal notes and their single creation form',async()=>{
   expect(location.search).toContain('type=user_note');
   expect(within(rail).getByRole('link',{name:'笔记'}).getAttribute('aria-current')).toBe('page');
   expect(within(rail).getByRole('link',{name:'外部资料'}).getAttribute('aria-current')).toBeNull();
-  await userEvent.click(within(rail).getByRole('link',{name:'记一篇笔记'}));
-  await screen.findByRole('heading',{name:'记一篇笔记',level:1});
-  expect(screen.getByLabelText('正文')).toBeTruthy();
-  expect(screen.queryByLabelText('内容来源')).toBeNull();
+  const previous=location.href;
+  const dialog=await openCreateDialog();
+  const external=dialog.getByRole('tab',{name:'收录外部资料',selected:true});
+  await userEvent.type(dialog.getByLabelText('资料链接'),'https://example.org');
+  await userEvent.click(dialog.getByRole('button',{name:'补充说明'}));
+  await userEvent.type(dialog.getByLabelText('补充说明'),'关注结论');
+  const note=dialog.getByRole('tab',{name:'记一篇笔记'});
+  await userEvent.click(note);
+  await userEvent.type(await dialog.findByRole('textbox',{name:'正文'}),'我的想法');
+  await userEvent.click(external);
+  expect(dialog.getByLabelText('资料链接')).toHaveProperty('value','https://example.org');
+  expect(dialog.getByLabelText('补充说明')).toHaveProperty('value','关注结论');
+  await userEvent.click(note);
+  expect(dialog.getByRole('textbox',{name:'正文'})).toHaveProperty('value','我的想法');
+  expect(location.href).toBe(previous);
+  expect(fetchMock.mock.calls.some(([url])=>url==='/api/notes'||url==='/api/agent/send')).toBe(false);
 });
-it('filters collections and topics in library and collapses document list independently',async()=>{
+async function openCreateDialog(){
+  const rail=within(await screen.findByRole('navigation',{name:'快捷导航'}));
+  await userEvent.click(rail.getByRole('button',{name:'新建'}));
+  return within(await screen.findByRole('dialog',{name:'新建或收录'}));
+}
+it('retains a quick note on failure, retries once with its own ID and preserves the full editor draft',async()=>{
+  history.replaceState(null,'','/note-new');
+  const original=fetchMock.getMockImplementation() as (url:string,options?:RequestInit)=>Promise<Response>;
+  const writes:Record<string,unknown>[]=[];
+  fetchMock.mockImplementation((url:string,options?:RequestInit)=>{
+    if(url!=='/api/notes')return original(url,options);
+    writes.push(JSON.parse(String(options?.body)));
+    return Promise.resolve(writes.length===1?new Response('{"error":"连接失败"}',{status:503}):
+      json({doc_id:'quick',title:'我的笔记',source:'source/notes/quick.md',revision:'r1'}));
+  });
+  render(<App/>);
+  await userEvent.type(await screen.findByLabelText('标题（可选）'),'整页草稿');
+  const originalDraft=sessionStorage.getItem('wiki.noteDraft');
+  let dialog=await openCreateDialog();
+  await userEvent.click(dialog.getByRole('tab',{name:'记一篇笔记'}));
+  const title=await dialog.findByLabelText('标题（可选）');
+  expect(title).toHaveProperty('value','');
+  expect(dialog.getByRole('button',{name:'保存笔记'})).toHaveProperty('disabled',true);
+  await userEvent.type(title,'我的笔记{Enter}');
+  expect(document.activeElement).toBe(dialog.getByLabelText('正文'));
+  await userEvent.keyboard('内容');
+  await userEvent.click(dialog.getByRole('button',{name:'资料集'}));
+  await userEvent.type(dialog.getByLabelText('添加资料集'),'项目 A{Enter}');
+  await userEvent.click(dialog.getByRole('button',{name:'保存笔记'}));
+  expect((await dialog.findByRole('alert')).textContent).toContain('连接失败');
+  await userEvent.click(dialog.getByRole('button',{name:'关闭'}));
+  dialog=await openCreateDialog();
+  await userEvent.click(dialog.getByRole('tab',{name:'记一篇笔记'}));
+  expect(await dialog.findByLabelText('正文')).toHaveProperty('value','内容');
+  await userEvent.click(dialog.getByRole('button',{name:'保存笔记'}));
+  await waitFor(()=>expect(screen.queryByRole('dialog')).toBeNull());
+  expect(writes[0]).toEqual({draft_id:expect.any(String),title:'我的笔记',content:'内容',collections:['项目 A']});
+  expect(writes).toEqual([writes[0],writes[0]]);
+  expect(sessionStorage.getItem('wiki.quickNoteDraft')).toBeNull();
+  expect(sessionStorage.getItem('wiki.noteDraft')).toBe(originalDraft);
+  expect(location.pathname).toBe('/note-new');
+});
+it('validates external links in place and cancels without starting a task',async()=>{
+  history.replaceState(null,'','/doc/abc123');
+  render(<App/>);
+  await screen.findByText('笔记卡片正文');
+  const dialog=await openCreateDialog();
+  const input=dialog.getByRole('textbox',{name:'资料链接'});
+  await waitFor(()=>expect(document.activeElement).toBe(input));
+  expect(input).toHaveProperty('value','');
+  const submit=dialog.getByRole('button',{name:'收录'});
+  expect(submit).toHaveProperty('disabled',true);
+  fireEvent.change(input,{target:{value:'file:///tmp/example.md'}});
+  await userEvent.click(submit);
+  await userEvent.click(dialog.getByRole('button',{name:'取消'}));
+  expect(screen.queryByRole('dialog')).toBeNull();
+  expect(location.pathname).toBe('/doc/abc123');
+  expect(fetchMock.mock.calls.some(([url])=>url==='/api/agent/send')).toBe(false);
+});
+it('opens the accepted Wiki thread after a retry and keeps the regular project draft unchanged',async()=>{
+  state.workspaces=['Wiki','项目 A'];
+  render(<App/>);
+  await screen.findByText(/^已连接/);
+  const sends=()=>fetchMock.mock.calls.filter(([url])=>url==='/api/agent/send').map(([,init])=>JSON.parse(init.body));
+  await userEvent.selectOptions(screen.getByRole('combobox',{name:'工作目录'}),'项目 A');
+  await userEvent.type(screen.getByRole('textbox',{name:'你想做什么？'}),'普通草稿');
+  await userEvent.click(screen.getByRole('link',{name:'返回 Wiki'}));
+  const reading=location.href;
+  const dialog=await openCreateDialog();
+  const input=dialog.getByRole('textbox',{name:'资料链接'});
+  const url='https://example.org/a?q=1';
+  fireEvent.change(input,{target:{value:url}});
+  expect(sends()).toHaveLength(0);
+  const submit=dialog.getByRole('button',{name:'收录'});
+  await userEvent.click(submit);
+  expect(submit).toHaveProperty('disabled',true);
+  await waitFor(()=>expect(sends()).toHaveLength(1));
+  const [submitted]=sends();
+  expect(submitted.workspace??'Wiki').toBe('Wiki');
+  expect(submitted).not.toHaveProperty('thread_id');
+  expect(submitted).not.toHaveProperty('context_doc');
+  expect(submitted.text).toContain(url);
+  expect(submitted.text).toContain('收录');
+  await act(async()=>sendResolve(new Response('{"error":"稍后重试"}',{status:503})));
+  expect(location.href).toBe(reading);
+  expect(input).toHaveProperty('value',url);
+  await userEvent.click(dialog.getByRole('button',{name:'收录'}));
+  await waitFor(()=>expect(sends()).toEqual([submitted,submitted]));
+  state.sessions=[{id:'intake',title:'收录外部资料',state:'running',updated_at:1}];
+  state.active=['intake'];
+  state.thread={id:'intake',turns:[]};
+  await act(async()=>sendResolve(json({thread_id:'intake'})));
+  expect(location.pathname+location.search).toBe('/agent?thread=intake');
+  expect(screen.queryByRole('dialog')).toBeNull();
+  await screen.findByText(/^已连接/);
+  expect(screen.getByRole('link',{name:'返回 Wiki'}).getAttribute('href')).toBe('/');
+  await userEvent.click(screen.getByRole('link',{name:'新建会话'}));
+  expect(screen.getByRole('textbox',{name:'你想做什么？'})).toHaveProperty('value','普通草稿');
+  expect(screen.getByRole('combobox',{name:'工作目录'})).toHaveProperty('value','项目 A');
+});
+it('reopens the accepted intake thread without resending when an editor blocked navigation',async()=>{
+  history.replaceState(null,'','/note-new');
+  vi.stubGlobal('confirm',vi.fn().mockReturnValueOnce(false).mockReturnValueOnce(true));
+  render(<App/>);
+  await userEvent.type(await screen.findByLabelText('标题（可选）'),'未保存的标题');
+  const dialog=await openCreateDialog();
+  fireEvent.change(dialog.getByRole('textbox',{name:'资料链接'}),{target:{value:'https://example.org/article'}});
+  await userEvent.click(dialog.getByRole('button',{name:'收录'}));
+  state.sessions=[{id:'accepted',title:'收录外部资料',state:'running',updated_at:1}];
+  state.thread={id:'accepted',turns:[]};
+  await act(async()=>sendResolve(json({thread_id:'accepted'})));
+  expect(location.pathname).toBe('/note-new');
+  await userEvent.click(dialog.getByRole('button',{name:'打开会话'}));
+  expect(location.pathname+location.search).toBe('/agent?thread=accepted');
+  expect(fetchMock.mock.calls.filter(([url])=>url==='/api/agent/send')).toHaveLength(1);
+});
+it('filters collections and topics in library and switches to another list from the rail',async()=>{
   history.replaceState(null,'','/library');
   const data={...library,documents:library.documents.map((doc,i)=>i===0?{...doc,collections:['dots']}:doc)};
   const original=fetchMock.getMockImplementation() as (url:string,options?:RequestInit)=>Promise<Response>;
@@ -76,37 +211,135 @@ it('filters collections and topics in library and collapses document list indepe
   // 直接从常驻窄栏切到外部资料
   await userEvent.click(within(rail).getByRole('link',{name:'外部资料'}));
   await screen.findByRole('heading',{name:'外部资料',level:2});
-  // 资料列表独立收起与展开
-  await userEvent.click(within(document.querySelector('.document-list') as HTMLElement).getByRole('button',{name:'收起资料列表'}));
-  expect(document.querySelector('.library')!.classList.contains('list-collapsed')).toBe(true);
-  await userEvent.click(screen.getByRole('button',{name:'展开资料列表'}));
-  expect(document.querySelector('.library')!.classList.contains('list-collapsed')).toBe(false);
 });
-it('reopens a collapsed list from the rail even when the route is unchanged',async()=>{
+it('toggles the list from the rail and keyboard without a duplicate header button',async()=>{
   history.replaceState(null,'','/library?type=user_note');
   localStorage.setItem('sspace.listCollapsed','true');
   render(<App/>);
   const rail=within(await screen.findByRole('navigation',{name:'快捷导航'}));
-  const list=await screen.findByRole('region',{name:'资料列表'});
-  const workspace=list.closest('.library')!;
-  expect(workspace.classList.contains('list-collapsed')).toBe(true);
-  for(const name of ['笔记','专题文章','外部资料']){
-    await userEvent.click(rail.getByRole('link',{name}));
+  expect(await screen.findByRole('region',{name:'资料列表'})).toBeTruthy();
+  expect(rail.getAllByRole('group').map(group=>[
+    group.getAttribute('aria-label'),
+    within(group).getAllByRole('link').map(link=>[link.getAttribute('aria-label'),link.getAttribute('aria-expanded')]),
+  ])).toEqual([
+    ['资料与随笔',[['外部资料','false'],['专题文章','false'],['笔记','true'],['随笔','false']]],
+    ['独立页面',[['关系图谱',null],['批注与阅读笔记',null]]],
+  ]);
+  for(const name of ['专题文章','外部资料','笔记']){
+    const link=rail.getByRole('link',{name});
+    await userEvent.click(link);
     await screen.findByRole('heading',{name,level:2});
-    expect(workspace.classList.contains('list-collapsed')).toBe(false);
-    await userEvent.click(within(list).getByRole('button',{name:'收起资料列表'}));
+    expect(link.getAttribute('aria-expanded')).toBe('true');
+    expect(link.dataset.label).toBe(name);
+    await userEvent.click(link);
+    expect(link.getAttribute('aria-expanded')).toBe('false');
+    expect(link.dataset.label).toBe(name);
+    expect(screen.queryByRole('region',{name:'资料列表'})).toBeNull();
+    await userEvent.click(link);
+    expect(screen.getByRole('heading',{name,level:2})).toBeTruthy();
   }
-  await userEvent.click(rail.getByRole('link',{name:'随笔'}));
-  await screen.findByRole('region',{name:'随笔列表'});
-  expect(workspace.classList.contains('list-collapsed')).toBe(false);
-  expect(localStorage.getItem('sspace.listCollapsed')).toBe('false');
+  expect(screen.queryByRole('button',{name:'收起资料列表'})).toBeNull();
+  await userEvent.keyboard(']');
+  expect(screen.queryByRole('region',{name:'资料列表'})).toBeNull();
+  expect(screen.queryByRole('button',{name:'展开资料列表'})).toBeNull();
+  await userEvent.keyboard(']');
+  expect(screen.getByRole('region',{name:'资料列表'})).toBeTruthy();
+});
+it('dismisses the list on selection, outside click and Escape, keeping its filters and reading position',async()=>{
+  history.replaceState(null,'','/library?type=user_note');
+  render(<App/>);
+  const notes=await screen.findByRole('link',{name:'笔记'});
+  await userEvent.selectOptions(screen.getByRole('combobox',{name:'按主题筛选'}),'agent');
+  await userEvent.selectOptions(screen.getByRole('combobox',{name:'排列方式'}),'title');
+  await userEvent.click(screen.getByRole('heading',{name:'测试笔记',level:3}));
+  await screen.findByText('笔记卡片正文');
+  expect(notes.getAttribute('aria-expanded')).toBe('false');
+  await userEvent.click(screen.getByRole('link',{name:'原文'}));
+  await screen.findByText('笔记原文正文');
+  const reader=screen.getByRole('region',{name:'阅读区域'});
+  reader.scrollTop=132;
+  const reading=location.href;
+  for(const dismiss of [
+    ()=>userEvent.click(screen.getByRole('button',{name:'关闭列表浮层'})),
+    ()=>userEvent.keyboard('{Escape}'),
+    ()=>userEvent.click(screen.getByRole('heading',{name:'测试笔记',level:3})),
+  ]){
+    await userEvent.click(notes);
+    const list=screen.getByRole('region',{name:'资料列表'});
+    expect(notes.getAttribute('aria-expanded')).toBe('true');
+    expect(within(list).getByDisplayValue('Agent 工程')).toBeTruthy();
+    expect(within(list).getByDisplayValue('标题排序')).toBeTruthy();
+    await dismiss();
+    expect(notes.getAttribute('aria-expanded')).toBe('false');
+    expect(document.activeElement).toBe(notes);
+    expect(screen.queryByRole('button',{name:'关闭列表浮层'})).toBeNull();
+    expect(location.href).toBe(reading);
+    expect(screen.getByRole('region',{name:'阅读区域'})).toBe(reader);
+    expect(reader.scrollTop).toBe(132);
+  }
+});
+it('opens search with /, lets the user type ] and keeps the drawer dismissed after a delayed search',async()=>{
+  history.replaceState(null,'','/doc/abc123?type=user_note');
+  render(<App/>);
+  await screen.findByText('笔记卡片正文');
+  await userEvent.keyboard('/');
+  const search=await screen.findByRole('searchbox',{name:'搜索知识库'});
+  await waitFor(()=>expect(document.activeElement).toBe(search));
+  await userEvent.keyboard(']');
+  expect(screen.getByDisplayValue(']')).toBe(search);
+  expect(screen.getByRole('region',{name:'资料列表'})).toBeTruthy();
+  await userEvent.keyboard('{Escape}');
+  expect(screen.queryByRole('region',{name:'资料列表'})).toBeNull();
+  await waitFor(()=>expect(fetchMock.mock.calls.some(([url])=>url.startsWith('/api/search?'))).toBe(true));
+  expect(screen.queryByRole('region',{name:'资料列表'})).toBeNull();
+  await userEvent.click(screen.getByRole('link',{name:'笔记'}));
+  expect(screen.getByRole('searchbox',{name:'搜索知识库'})).toHaveProperty('value',']');
+});
+it('switches lists without replacing the document until a journal entry is chosen',async()=>{
+  history.replaceState(null,'','/doc/abc123?type=user_note');
+  render(<App/>);
+  await screen.findByText('笔记卡片正文');
+  expect(screen.queryByRole('region',{name:'资料列表'})).toBeNull();
+  const notes=screen.getByRole('link',{name:'笔记'});
+  const journal=screen.getByRole('link',{name:'随笔'});
+  await userEvent.keyboard(']');
+  expect(notes.getAttribute('aria-expanded')).toBe('true');
+  await userEvent.click(journal);
+  const entry=await screen.findByRole('link',{name:/测试随笔/});
+  expect(notes.getAttribute('aria-expanded')).toBe('false');
+  expect(journal.getAttribute('aria-expanded')).toBe('true');
+  expect(journal.dataset.label).toBe('随笔');
+  expect(location.pathname).toBe('/doc/abc123');
+  await userEvent.click(entry);
+  await screen.findByRole('heading',{level:1,name:'测试随笔'});
+  expect(journal.getAttribute('aria-expanded')).toBe('false');
+  expect(journal.dataset.label).toBe('随笔');
+  expect(screen.queryByRole('button',{name:'展开随笔列表'})).toBeNull();
+  await userEvent.click(journal);
+  expect(screen.getByRole('region',{name:'随笔列表'})).toBeTruthy();
+  await userEvent.click(journal);
+  expect(screen.queryByRole('region',{name:'随笔列表'})).toBeNull();
+  expect(location.search).toContain('doc=entry');
+});
+it('returns to the previous Wiki document and view after collapsing the workbench sidebar',async()=>{
+  const path='/doc/abc123?view=source';
+  history.replaceState(null,'',path);
+  render(<App/>);
+  await screen.findByText('笔记原文正文');
+  await userEvent.click(screen.getByRole('link',{name:'工作台'}));
+  await userEvent.click(await screen.findByRole('button',{name:'收起侧边栏'}));
+  const back=screen.getByRole('link',{name:'返回 Wiki'});
+  expect(back.getAttribute('href')).toBe(path);
+  await userEvent.click(back);
+  await screen.findByText('笔记原文正文');
+  expect(location.pathname+location.search).toBe(path);
 });
 it('keeps separate drafts when leaving and returning to the conversation',async()=>{
   render(<App/>);
   await screen.findByText(/^已连接/);
   expect(screen.queryByRole('navigation',{name:'快捷导航'})).toBeNull();
   await userEvent.type(screen.getByRole('textbox',{name:'你想做什么？'}),'尚未发送的草稿');
-  await userEvent.click(screen.getByRole('link',{name:"Wiki"}));
+  await userEvent.click(screen.getByRole('link',{name:'返回 Wiki'}));
   await screen.findByRole('heading',{name:'知识总览'});
   await userEvent.click(screen.getByRole('link',{name:"工作台"}));
   await screen.findByText(/^已连接/);
@@ -119,7 +352,7 @@ it('does not send duplicate turns and does not redirect when send finishes after
   fireEvent.keyDown(input,{key:'Enter'});
   fireEvent.keyDown(input,{key:'Enter'});
   await waitFor(()=>expect(fetchMock.mock.calls.filter(call=>call[0]==='/api/agent/send')).toHaveLength(1));
-  await userEvent.click(screen.getByRole('link',{name:"Wiki"}));
+  await userEvent.click(screen.getByRole('link',{name:'返回 Wiki'}));
   await screen.findByRole('heading',{name:'知识总览'});
   await act(async()=>sendResolve(json({thread_id:'new-thread'})));
   expect(location.pathname+location.search).toBe('/');
@@ -130,7 +363,8 @@ it('uses one entry and sends followup tasks on an existing conversation without 
   state.sessions=[{id:'existing',title:'之前的核验',state:'completed',updated_at:1}];
   state.thread={id:'existing',turns:[]};
   render(<App/>);await screen.findByText(/^已连接/);
-  expect(screen.getAllByRole('link',{name:"工作台"})).toHaveLength(1);
+  expect(screen.queryByRole('link',{name:'工作台'})).toBeNull();
+  expect(screen.getByRole('link',{name:'返回 Wiki'}).textContent).toBe('');
   expect(screen.queryByRole('link',{name:'收录资料'})).toBeNull();
   expect(screen.getByRole('combobox',{name:'模型'})).toBeTruthy();
   expect(screen.queryByRole('button',{name:'添加资料'})).toBeNull();

@@ -116,7 +116,7 @@ export function Summary({docId,library,target,tocTarget,route={},onClose,onDocum
     :editing?editorContent:editor.saved.trim()?<Markdown text={editor.saved} path={path} library={library} route={route} tocTarget={tocTarget}/>:<div className="empty"><h2>还没有阅读笔记</h2><p>记下自己的理解、疑问和收获。</p><button onClick={()=>setEditing(true)}>开始记录</button></div>;
   if(onClose)return <SummaryWindow finishing={finishing} onClose={()=>{if(ready)void finish();else onClose();}}>{content}</SummaryWindow>;
   return <>
-    {target&&ready&&!editing&&createPortal(<button className="ghost-button" onClick={()=>setEditing(true)}>编辑阅读笔记</button>,target)}
+    {target&&ready&&!editing&&createPortal(<button className="icon-button" type="button" aria-label="编辑阅读笔记" title="编辑阅读笔记" onClick={()=>setEditing(true)}><Icon name="edit"/></button>,target)}
     {content}
   </>;
 }
@@ -139,10 +139,10 @@ export function FloatingSummary({docId,library,onDocumentUpdated}:{docId:string;
     return ()=>window.removeEventListener('keydown',onKeyDown);
   },[active,open]);
   return <>
-    <button ref={trigger} className="ghost-button" type="button" aria-haspopup="dialog" aria-expanded={open}
+    <button ref={trigger} className="icon-button" type="button" aria-haspopup="dialog" aria-expanded={open}
       title="浮窗编辑阅读笔记（W）"
       aria-label="浮窗编辑阅读笔记"
-      onClick={()=>{restoreFocus.current=true;setOpen(true);}}>浮窗<span className="floating-note-label">编辑阅读笔记</span></button>
+      onClick={()=>{restoreFocus.current=true;setOpen(true);}}><Icon name="note"/></button>
     {open&&<Summary docId={docId} library={library} onDocumentUpdated={onDocumentUpdated} onClose={()=>{
       setOpen(false);
       if(restoreFocus.current)trigger.current?.focus({preventScroll:true});

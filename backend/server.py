@@ -26,6 +26,7 @@ from backend.search import SearchIndex
 from backend.annotations import annotations, recent_annotations
 from backend.journal import journal
 from backend.notes import create_note
+from backend.preview import markdown_lines
 from backend.source_editor import edit_source
 from backend.summaries import summary, recent_summaries
 from backend.workspace_files import search_workspace_files, list_workspace_dir, read_workspace_file, read_workspace_raw
@@ -63,11 +64,12 @@ def text_entry(version):
 def card_summary(text):
     match = re.search(r"^## (?:TL;DR|核心观点 / 结论)[ \t]*\r?\n(.*?)(?=^## |\Z)", text, re.M | re.S)
     section = match[1].strip() if match else ""
-    if not section:
-        return "打开卡片，查看内容提要与关联资料。"
-    section = re.sub(r"\[([^\]]+)\]\([^)]*\)", r"\1", section)
-    section = re.sub(r"^[-*]\s+", "", section.replace("**", "").replace("`", ""), flags=re.M)
-    return " ".join(section.split())[:300]
+    # 首页依据待整理标记识别新笔记。先取下标记，让正文首行按 Markdown 解析。
+    pending = "正文预览（待整理）："
+    prefix = pending if section.startswith(pending) else ""
+    section = re.sub(r"(?m)^\[完整原文\]\(.*\)\s*\Z", "", section[len(prefix):])
+    summary = " ".join(markdown_lines(section[:4096]))
+    return (prefix + summary)[:300] or "打开卡片，查看内容提要与关联资料。"
 
 
 @lru_cache(maxsize=1)

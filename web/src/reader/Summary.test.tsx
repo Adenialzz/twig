@@ -9,7 +9,7 @@ async function setup(fetcher:ReturnType<typeof vi.fn>,onDocumentUpdated?: (docId
   vi.stubGlobal('fetch',fetcher);
   const target=document.createElement('div');document.body.append(target);
   const view=render(<Summary docId="abc" library={library} target={target} onDocumentUpdated={onDocumentUpdated}/>);
-  fireEvent.click(await view.findByText('编辑阅读笔记'));
+  fireEvent.click(await view.findByRole('button',{name:'编辑阅读笔记'}));
   return {...view,target};
 }
 it('previews, saves and reads the saved summary when reopened',async()=>{
@@ -28,7 +28,7 @@ it('previews, saves and reads the saved summary when reopened',async()=>{
   fireEvent.click(view.getByText('完成'));
   await waitFor(()=>expect(view.queryByRole('region',{name:'编辑阅读笔记'})).toBeNull());
   expect(onDocumentUpdated).toHaveBeenCalledExactlyOnceWith('abc',updatedAt);
-  fireEvent.click(await view.findByText('编辑阅读笔记'));
+  fireEvent.click(await view.findByRole('button',{name:'编辑阅读笔记'}));
   await waitFor(()=>expect((view.getByLabelText('阅读笔记正文') as HTMLTextAreaElement).value).toBe('**新理解**'));
   view.target.remove();
 });

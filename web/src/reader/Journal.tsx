@@ -1,8 +1,9 @@
-import {ReaderTab,Workspace} from './ReaderTabs';
+import {ReaderTab,Workspace,useListPosition} from './ReaderTabs';
 import {newUuid} from '../uuid';
 import {handleEditorKeys,useEditorShortcuts} from './finishOnEscape';
 import {useCallback,useContext,useLayoutEffect,useEffect,useRef,useState} from 'react';
 import {flushSync} from 'react-dom';
+import {ReaderBar} from './ReaderBar';
 import {ReadingShell} from './ReadingShell';
 import {useReadingPosition} from './useReadingPosition';
 import {useReadingChrome} from './useReadingChrome';
@@ -49,28 +50,27 @@ export function Journal({id,library,newEntry,anchor,immersive=false,onImmersiveC
   },[active,loadList]);
   const index=rows.findIndex(row=>row.id===id);
   const prev=index>0?rows[index-1]:undefined,next=id&&index>=0?rows[index+1]:undefined;
-  const listRef=useRef<HTMLElement>(null);
-  useEffect(()=>{listRef.current?.querySelector('.document-item.active')?.scrollIntoView({block:'nearest'});},[id,listCollapsed]);
+  const listRef=useListPosition(listCollapsed,id,index);
   useEffect(()=>{
     if(!active)return;
     const onKey=(event:KeyboardEvent)=>{
-      if(event.metaKey||event.ctrlKey||event.altKey||(event.target as HTMLElement).closest('input,textarea,select,[contenteditable]'))return;
+      if(event.defaultPrevented||event.isComposing||event.metaKey||event.ctrlKey||event.altKey||(event.target as HTMLElement).closest('input,textarea,select,[contenteditable]'))return;
       if(event.key==='j'&&next)navigate({...list,doc:next.id});
       else if(event.key==='k'&&prev)navigate({...list,doc:prev.id});
-      else if(event.key===']')setListCollapsed(collapsed=>!collapsed);
+      else if(event.key===']'&&!event.repeat&&!immersive&&!document.querySelector('dialog[open]'))setListCollapsed(collapsed=>!collapsed);
     };
     document.addEventListener('keydown',onKey);
     return ()=>document.removeEventListener('keydown',onKey);
-  },[active,next,prev]);
+  },[active,next,prev,immersive]);
   const createEntry=()=>navigate({...list,doc:newUuid(),mode:'new'});
   const directory=(
-      <section ref={listRef} className="document-list" aria-label="随笔列表">
+      <section ref={listRef} className="document-list" id={workspace?'reader-list':undefined} hidden={workspace?.collapsed} aria-label="随笔列表">
         <header className="list-head">
           <div className="list-label">
             <h2>随笔</h2>
             <span className="list-count">{rows.length} 篇</span>
             <button className="icon-button" aria-label="写随笔" title="写随笔" onClick={createEntry}><Icon name="plus"/></button>
-            <button className="icon-button desktop-list-toggle" aria-label="收起随笔列表" title="收起随笔列表（]）" onClick={()=>setListCollapsed(true)}><Icon name="sidebar"/></button>
+            {!workspace&&<button className="icon-button desktop-list-toggle" aria-label="收起随笔列表" title="收起随笔列表（]）" onClick={()=>setListCollapsed(true)}><Icon name="sidebar"/></button>}
           </div>
         </header>
         <div id={active?'document-directory':undefined}>
@@ -86,7 +86,7 @@ export function Journal({id,library,newEntry,anchor,immersive=false,onImmersiveC
       </section>
   );
   const pane=(id:string,newEntry:boolean,anchor?:string)=>
-    <JournalPane key={id} id={id} library={library} newEntry={newEntry} anchor={anchor} listCollapsed={listCollapsed} onExpandList={()=>setListCollapsed(false)} onSaved={()=>void loadList()} immersive={immersive} onImmersiveChange={onImmersiveChange} onChromeHiddenChange={onChromeHiddenChange} steps={{prev,next,go:row=>navigate({...list,doc:row.id})}}/>;
+    <JournalPane key={id} id={id} library={library} newEntry={newEntry} anchor={anchor} listCollapsed={!workspace&&listCollapsed} onExpandList={()=>setListCollapsed(false)} onSaved={()=>void loadList()} immersive={immersive} onImmersiveChange={onImmersiveChange} onChromeHiddenChange={onChromeHiddenChange}/>;
   if(workspace)return <>{active&&directory}{workspace.panels(tab=>pane(tab.doc!,tab.mode==='new',tab.anchor))}</>;
   return <div className={'library'+(id?' has-reading':'')+(listCollapsed?' list-collapsed':'')+(immersive?' immersive':'')}>
     <div className="reading-layout">
@@ -99,8 +99,7 @@ export function Journal({id,library,newEntry,anchor,immersive=false,onImmersiveC
   </div>;
 }
 
-type Steps={prev?:Row;next?:Row;go:(row:Row)=>void};
-function JournalPane({id,library,newEntry,anchor,listCollapsed,onExpandList,onSaved,steps,immersive=false,onImmersiveChange,onChromeHiddenChange}:{id:string;library:Library;newEntry:boolean;anchor?:string;listCollapsed:boolean;onExpandList:()=>void;onSaved:()=>void;steps:Steps;immersive?:boolean;onImmersiveChange?:(value:boolean)=>void;onChromeHiddenChange?:(hidden:boolean)=>void}){
+function JournalPane({id,library,newEntry,anchor,listCollapsed,onExpandList,onSaved,immersive=false,onImmersiveChange,onChromeHiddenChange}:{id:string;library:Library;newEntry:boolean;anchor?:string;listCollapsed:boolean;onExpandList:()=>void;onSaved:()=>void;immersive?:boolean;onImmersiveChange?:(value:boolean)=>void;onChromeHiddenChange?:(hidden:boolean)=>void}){
   const {active,register,setTitle}=useContext(ReaderTab);
   const isActive=useRef(active);
   isActive.current=active;
@@ -187,7 +186,7 @@ function JournalPane({id,library,newEntry,anchor,listCollapsed,onExpandList,onSa
   });
   const path='journal/'+id+'.md';
   return <ReadingShell immersive={immersive&&!editing}>{tocTarget=><><section ref={reader} onClick={onReaderClick} className={editing?'reader note-page journal-editor-pane':'reader'+(chromeHidden?' chrome-hidden':'')+(immersive?' is-immersive':'')} aria-label="随笔阅读区域">
-    {ready&&editing?<EditorPage icon="journal" heading={newEntry&&!revision.current?'写随笔':'编辑随笔'} onBack={goBack} onFinish={finish}
+    {ready&&editing?<EditorPage heading={newEntry&&!revision.current?'写随笔':'编辑随笔'} onBack={goBack} onFinish={finish}
       onKeyDown={event=>handleEditorKeys(event,saveNow,finish)}
       titleLabel="随笔标题" titleValue={editor.draft.title} titlePlaceholder="标题（可留空）" titleMaxLength={200}
       onTitleChange={title=>editor.change({...editor.current(),title})}
@@ -207,19 +206,11 @@ function JournalPane({id,library,newEntry,anchor,listCollapsed,onExpandList,onSa
       :!ready?<div className="loading">正在读取随笔…</div>
       :<>
         <div className="reading-progress" ref={progress} aria-hidden="true"/>
-        <div className="reader-bar">
-          <button className="mobile-back" onClick={()=>navigate(list)}><Icon name="back"/>列表</button>
-          {listCollapsed&&!immersive&&<button className="icon-button desktop-list-toggle" aria-label="展开随笔列表" title="展开随笔列表（]）" onClick={onExpandList}><Icon name="sidebar"/></button>}
-          <span className="kicker">随笔</span>
-          <div className="reader-actions">
-            <button className="ghost-button" aria-label="编辑随笔" title="编辑随笔" onClick={()=>setEditing(true)}><Icon name="edit" size={14}/><span className="button-label">编辑随笔</span></button>
-          </div>
-          <div className="doc-steps">
-            <button className="icon-button" disabled={!steps.prev} aria-label="上一篇" title={steps.prev?`上一篇：${steps.prev.title||steps.prev.preview||'无标题随笔'}（K）`:'已是第一篇'} onClick={()=>steps.go(steps.prev!)}><Icon name="up"/></button>
-            <button className="icon-button" disabled={!steps.next} aria-label="下一篇" title={steps.next?`下一篇：${steps.next.title||steps.next.preview||'无标题随笔'}（J）`:'已是最后一篇'} onClick={()=>steps.go(steps.next!)}><Icon name="down"/></button>
-          </div>
-          {onImmersiveChange&&<button type="button" className={'icon-button focus-toggle'+(immersive?' active':'')} aria-pressed={immersive} aria-label={immersive?'退出专注阅读':'专注阅读'} title={immersive?'退出专注阅读（F / Esc）':'专注阅读（F）'} onClick={()=>onImmersiveChange(!immersive)}><Icon name={immersive?'shrink':'fit'}/></button>}
-        </div>
+        <ReaderBar immersive={immersive} onImmersiveChange={onImmersiveChange}
+          listName="随笔列表" onExpandList={listCollapsed?onExpandList:undefined} onBack={()=>navigate(list)}
+          view={<span className="kicker">随笔</span>}>
+          <button type="button" className="icon-button" aria-label="编辑随笔" title="编辑随笔" onClick={()=>setEditing(true)}><Icon name="edit"/></button>
+        </ReaderBar>
         <div className="reader-inner">
           <header className="doc-header">
             <div className="doc-kicker"><span className="badge">随笔</span></div>

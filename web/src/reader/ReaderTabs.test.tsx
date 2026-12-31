@@ -5,13 +5,16 @@ import {afterEach,beforeEach,expect,it,vi} from 'vitest';
 import {cleanup,fireEvent,render,screen,waitFor} from '@testing-library/react';
 import {LibraryPage} from './Reader';
 import {library} from '../testFixtures';
-import {navigate,useRoute} from '../route';
+import {useRoute} from '../route';
 
 function Page(){
-  const [collapsed,setCollapsed]=useState(false);
+  const [collapsed,setCollapsed]=useState(true);
   return <ReaderTabs collapsed={collapsed} setCollapsed={setCollapsed} library={library} route={useRoute()} render={route=>route.page==='journal'
     ?<Journal library={library} id={route.doc} newEntry={route.mode==='new'}/>
     :<LibraryPage library={library} route={route}/>}/>;
+}
+function toggleList(){
+  fireEvent.keyDown(document.body,{key:']'});
 }
 beforeEach(()=>{
   history.replaceState(null,'','/doc/abc123?view=source');
@@ -25,6 +28,13 @@ beforeEach(()=>{
   }));
 });
 afterEach(()=>{cleanup();vi.unstubAllGlobals();sessionStorage.clear();});
+it('opens the topic guide from a filtered list with no active document',async()=>{
+  history.replaceState(null,'','/library?topic=agent&list=1');
+  render(<Page/>);
+  fireEvent.click(screen.getByRole('link',{name:/主题脉络/}));
+  await screen.findByRole('heading',{name:'Agent 工程',level:1});
+  expect(screen.queryByRole('region',{name:'资料列表'})).toBeNull();
+});
 it('keeps source scroll and note selection across tabs and retains unsaved notes on failed close',async()=>{
   render(<Page/>);
   await screen.findByText('原文内容');
@@ -48,8 +58,10 @@ it('keeps source scroll and note selection across tabs and retains unsaved notes
 });
 it('restores tabs on remount and closes the selected reference',()=>{
   const page=render(<Page/>);
+  toggleList();
   fireEvent.click(screen.getByRole('heading',{name:'相关资料',level:3}),{metaKey:true});
   expect(location.pathname).toContain('/doc/def456');
+  expect(screen.queryByRole('region',{name:'资料列表'})).toBeNull();
   page.unmount();
   render(<Page/>);
   expect(screen.getAllByRole('tab')).toHaveLength(2);
@@ -66,15 +78,16 @@ it('opens journal links in the workspace and saves a background draft before clo
     return new Response('原文内容');
   });
   vi.stubGlobal('fetch',requests);
-  render(<><a href="/journal?doc=甲">打开随笔</a><Page/></>);
+  render(<><a href="/journal?doc=甲">打开随笔</a><a href="/journal">随笔列表</a><Page/></>);
   fireEvent.click(screen.getByText('打开随笔'),{metaKey:true});
   fireEvent.click(await screen.findByRole('button',{name:'编辑随笔'}));
   const editor=await screen.findByLabelText('随笔正文');
   fireEvent.change(editor,{target:{value:'随笔草稿'}});
-  navigate({page:'journal'});
+  fireEvent.click(screen.getByText('随笔列表'),{metaKey:true});
   const link=await screen.findByRole('link',{name:/乙随笔/});
   expect(fireEvent.click(link,{metaKey:true})).toBe(false);
   await screen.findByRole('tab',{name:'随笔 · 乙随笔'});
+  expect(screen.queryByRole('region',{name:'随笔列表'})).toBeNull();
   expect(screen.getAllByRole('tab')).toHaveLength(3);
   fireEvent.click(screen.getByRole('tab',{name:'随笔 · 甲随笔'}));
   expect(screen.getByLabelText('随笔正文')).toBe(editor);
@@ -87,21 +100,36 @@ it('opens journal links in the workspace and saves a background draft before clo
 
 it('keeps one sidebar and preserves its filters across tab changes and closing the last document',async()=>{
   render(<Page/>);
+  toggleList();
   const list=screen.getByRole('region',{name:'资料列表'});
   const first=document.getElementById('reader');
   fireEvent.click(screen.getByRole('heading',{name:'相关资料',level:3}),{metaKey:true});
+  toggleList();
   fireEvent.change(screen.getByLabelText('按资料类型筛选'),{target:{value:'article'}});
-  await waitFor(()=>expect(location.search).toContain('type=article'));
+  await screen.findByRole('heading',{name:'专题文章',level:2});
+  expect(location.pathname).toBe('/doc/def456');
   expect(screen.getAllByRole('tab')).toHaveLength(2);
+  toggleList();
   fireEvent.click(screen.getByRole('tab',{name:/原文 ·/}));
   expect(document.getElementById('reader')).toBe(first);
+  toggleList();
   expect(screen.getByRole('region',{name:'资料列表'})).toBe(list);
   expect(screen.getByRole('heading',{name:'专题文章',level:2})).toBeTruthy();
   fireEvent.keyDown(window,{altKey:true,code:'KeyW'});
   fireEvent.keyDown(window,{altKey:true,code:'KeyW'});
   expect(screen.queryByRole('tab')).toBeNull();
-  expect(screen.getByText('从左侧选择文档')).toBeTruthy();
-  fireEvent.click(screen.getByRole('button',{name:'新建标签页'}));
-  expect(screen.getByPlaceholderText('搜索全库资料…')).toBeTruthy();
-  expect(screen.queryByRole('tab')).toBeNull();
+  expect(screen.getByRole('heading',{name:'知识总览'})).toBeTruthy();
+  const search=screen.getByRole('searchbox',{name:'搜索知识库'});
+  expect(screen.getByRole('button',{name:'最近阅读',pressed:true})).toBeTruthy();
+  fireEvent.click(screen.getByRole('button',{name:'待整理'}));
+  expect(screen.queryByRole('region',{name:'资料列表'})).toBeNull();
+  expect(location.pathname).toBe('/library');
+  toggleList();
+  expect(screen.getByRole('heading',{name:'专题文章',level:2})).toBeTruthy();
+  expect(screen.getByRole('searchbox',{name:'搜索知识库'})).not.toBe(search);
+  expect(search.closest('[inert]')).toBeTruthy();
+  toggleList();
+  expect(screen.queryByRole('tablist')).toBeNull();
+  expect(screen.getByRole('button',{name:'待整理',pressed:true})).toBeTruthy();
+  expect(screen.getByRole('searchbox',{name:'搜索知识库'})).toBe(search);
 });

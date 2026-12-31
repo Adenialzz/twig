@@ -1,17 +1,17 @@
 import type {KeyboardEvent,ReactNode,RefObject} from 'react';
 import type {Library} from '../types';
-import {Icon,type IconName} from '../Icon';
+import {Icon} from '../Icon';
 import {modKey} from './finishOnEscape';
 import {MarkdownEditor,type MarkdownEditorHandle} from './MarkdownEditor';
 
 export function EditorPage({
-  icon,heading,onBack,onFinish,onKeyDown,ready=true,loadingText,loadError,
+  heading,onBack,onFinish,onKeyDown,ready=true,loadingText,loadError,
   titleLabel,titleSrOnly=false,titleValue,titlePlaceholder,titleHint,titleMaxLength,onTitleChange,onTitleBlur,titleExtra,
   editorRef,positionKey,positionPane,tocTarget,draftPosition=false,body,onBodyChange,bodyLabel,bodyPlaceholder,
   library,docId,path,bodyMaxLength,busy=false,retrying=false,conflict=false,dirty=false,savedAt,error,onPendingChange,onRetry,onReloadLatest,onGetCopyText,
   canDiscard=false,onDiscard,finishing=false,finishLabel='完成',children,
 }:{
-  icon:IconName;heading:string;onBack:()=>void;onFinish:()=>Promise<void>|void;onKeyDown:(event:KeyboardEvent<HTMLElement>)=>void;
+  heading:string;onBack:()=>void;onFinish:()=>Promise<void>|void;onKeyDown:(event:KeyboardEvent<HTMLElement>)=>void;
   ready?:boolean;loadingText?:string;loadError?:string;
   titleLabel:string;titleSrOnly?:boolean;titleValue:string;titlePlaceholder:string;titleHint?:string;titleMaxLength:number;
   onTitleChange:(value:string)=>void;onTitleBlur?:()=>void;titleExtra?:ReactNode;
@@ -23,8 +23,8 @@ export function EditorPage({
   canDiscard?:boolean;onDiscard:()=>void;finishing?:boolean;finishLabel?:string;children?:ReactNode;
 }) {
   const pageHeading=<div className="note-page-heading">
-    <button type="button" className="ghost-button note-back" disabled={busy||finishing} onClick={onBack}><Icon name="back" size={15}/>返回</button>
-    <span className="note-page-title"><Icon name={icon} size={17}/><h1>{heading}</h1></span>
+    <button type="button" className="icon-button note-back" aria-label="返回" title="返回" disabled={busy||finishing} onClick={onBack}><Icon name="back"/></button>
+    <h1>{heading}</h1>
   </div>;
   const titleField=<label className="note-title">
     {titleSrOnly&&<span className="editor-sr-only">{titleLabel}</span>}

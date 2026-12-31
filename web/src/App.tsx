@@ -5,6 +5,7 @@ import {lazy,Suspense,useCallback,useEffect,useRef,useState,type ReactNode} from
 import {api,errorMessage,isAbort} from './api';
 import {buildLibrary,typeFilters} from './library';
 import {href,navigate,useRoute} from './route';
+import {CreateDialog} from './CreateDialog';
 import {Home} from './reader/Home';
 import {LibraryPage} from './reader/Reader';
 import {CommandPalette} from './CommandPalette';
@@ -20,9 +21,9 @@ const AgentPage = lazy(() => import('./agent/AgentPage').then(m => ({default: m.
 
 const draftKey = (route: Route) => route.thread || `new:${route.context || ''}`;
 
-function AgentRoute({library, route, refresh, store, moduleSwitch, headerActions}: {
+function AgentRoute({library, route, refresh, store, wikiLink, headerActions}: {
   library: Library; route: Route; refresh: () => Promise<void>; store: Map<string, Draft>;
-  moduleSwitch: ReactNode; headerActions: ReactNode;
+  wikiLink: ReactNode; headerActions: ReactNode;
 }) {
   const key = draftKey(route);
   const [, setTick] = useState(0);
@@ -50,13 +51,22 @@ function AgentRoute({library, route, refresh, store, moduleSwitch, headerActions
     const params=new URLSearchParams(location.search);
     if(location.pathname==='/agent'&&params.get('thread')===id)navigate({page:'agent'},true);
   },[store]);
-  return <AgentPage onDeleted={onDeleted} onProject={selectProject} library={library} route={route} draft={draft} onDraft={updateDraft} onAccepted={acceptMessage} refresh={refresh} moduleSwitch={moduleSwitch} headerActions={headerActions}/>;
+  return <AgentPage onDeleted={onDeleted} onProject={selectProject} library={library} route={route} draft={draft} onDraft={updateDraft} onAccepted={acceptMessage} refresh={refresh} wikiLink={wikiLink} headerActions={headerActions}/>;
 }
 
 const themes:{value:Theme;label:string;icon:IconName}[]=[{value:'system',label:'跟随系统',icon:'system'},{value:'light',label:'浅色',icon:'sun'},{value:'dark',label:'深色',icon:'moon'}];
 export function App({initial}:{initial?:LibraryData}={}) {
   const route=useRoute();
   const [sidebar,setSidebar]=useState<Route>(route);
+  const [collapsed,setCollapsed]=useState(true);
+  const [desktop,setDesktop]=useState(()=>window.matchMedia?.('(min-width: 761px)').matches??true);
+  useEffect(()=>{
+    const media=window.matchMedia?.('(min-width: 761px)');
+    if(!media)return;
+    const sync=()=>setDesktop(media.matches);
+    media.addEventListener('change',sync);
+    return ()=>media.removeEventListener('change',sync);
+  },[]);
   const inAgent=route.page==='agent';
   const lastPage=useRef({wiki:lastRoute('wiki'),agent:lastRoute('agent')});
   const currentHref=href(route);
@@ -67,6 +77,7 @@ export function App({initial}:{initial?:LibraryData}={}) {
   },[inAgent,currentHref]);
   const [library,setLibrary]=useState<Library|undefined>(()=>initial&&buildLibrary(initial)),[libraryVersion,setLibraryVersion]=useState(0),[error,setError]=useState(''),[palette,setPalette]=useState(false);
   const [immersive,setImmersive]=useState(false),[chromeHidden,setChromeHidden]=useState(false);
+  const [createOpen,setCreateOpen]=useState(false);
   const [theme,setTheme]=useTheme();
   const [drafts]=useState(()=>{
     const store=new Map<string,Draft>();
@@ -147,72 +158,103 @@ export function App({initial}:{initial?:LibraryData}={}) {
           return;
         }
         event.preventDefault();
-        const search=document.getElementById('search');
-        if(search)search.focus();else setPalette(true);
+        const homeSearch=document.getElementById('home-search');
+        const search=homeSearch&&!homeSearch.closest('[inert]')?homeSearch:document.getElementById('search');
+        if(search&&!immersiveOn&&desktop&&search.closest('.document-list')){
+          setCollapsed(false);
+          requestAnimationFrame(()=>search.focus());
+        }else if(search&&!immersiveOn&&!mobileReading)search.focus();
+        else setPalette(true);
       }
     };
     window.addEventListener('keydown',keyboard);return()=>window.removeEventListener('keydown',keyboard);
-  },[inAgent,readingActive,immersiveOn]);
+  },[inAgent,readingActive,immersiveOn,desktop,mobileReading]);
   const currentTheme=themes.find(item=>item.value===theme)!;
   const nextTheme=themes[(themes.indexOf(currentTheme)+1)%themes.length];
-  const scoped=!!(sidebar.topic||sidebar.collection);
   const inReader=libraryView||route.page==='journal';
   const isExternal=sidebar.type==='external_resource'||(sidebar.type||'').startsWith('resource:');
   type RailItem={title:string;target:Route;icon:IconName;active:boolean};
-  const railPrimary:RailItem[]=[
-    {title:'关系图谱',target:{page:'graph'},icon:'graph',active:route.page==='graph'},
-    {title:'外部资料',target:{page:'library',type:'external_resource'},icon:'library',active:inReader&&sidebar.page!=='journal'&&!scoped&&isExternal},
-    {title:'专题文章',target:{page:'library',type:'article'},icon:'file',active:inReader&&sidebar.page!=='journal'&&!scoped&&sidebar.type==='article'},
-  ];
-  const railPersonal:RailItem[]=[
-    {title:'笔记',target:{page:'library',type:'user_note'},icon:'note',active:inReader&&sidebar.page!=='journal'&&!scoped&&sidebar.type==='user_note'},
+  const railLists:RailItem[]=[
+    {title:'外部资料',target:{page:'library',type:'external_resource'},icon:'library',active:inReader&&sidebar.page!=='journal'&&isExternal},
+    {title:'专题文章',target:{page:'library',type:'article'},icon:'file',active:inReader&&sidebar.page!=='journal'&&sidebar.type==='article'},
+    {title:'笔记',target:{page:'library',type:'user_note'},icon:'note',active:inReader&&sidebar.page!=='journal'&&sidebar.type==='user_note'},
     {title:'随笔',target:{page:'journal'},icon:'journal',active:inReader&&sidebar.page==='journal'},
+  ];
+  const railPages:RailItem[]=[
+    {title:'关系图谱',target:{page:'graph'},icon:'graph',active:route.page==='graph'},
     {title:'批注与阅读笔记',target:{page:'annotations'},icon:'underline',active:route.page==='annotations'},
   ];
-  function railLink(item:RailItem){
-    const opensList=item.target.page==='library'||item.target.page==='journal';
+  function railLink(item:RailItem,opensList=false){
+    const expanded=opensList&&item.active&&!collapsed;
     return <a key={item.title} className={'icon-button rail-item'+(item.active?' active':'')}
-      aria-label={item.title} data-label={item.title} aria-current={item.active?'page':undefined}
-      href={href(item.target)} onClick={opensList?()=>setCollapsed(false):undefined}><Icon name={item.icon}/></a>;
+      aria-label={item.title} data-label={item.title}
+      aria-current={item.active?'page':undefined} aria-expanded={opensList?expanded:undefined}
+      aria-controls={opensList&&item.active?'reader-list':undefined}
+      href={href(item.target)} onClick={opensList?event=>{
+        if(event.defaultPrevented||event.metaKey||event.ctrlKey||event.shiftKey||event.altKey)return;
+        // 同一入口只切换浮层，不重新导航到未筛选的列表。
+        if(item.active)event.preventDefault();
+        setCollapsed(expanded);
+      }:undefined}><Icon name={item.icon}/></a>;
   }
-  const moduleSwitch=<nav className="module-switch" aria-label="模块切换">
-    <a href={inAgent?lastPage.current.wiki:currentHref} aria-current={!inAgent?'page':undefined}><Icon name="library" size={15}/>Wiki</a>
-    <a href={inAgent?currentHref:lastPage.current.agent} aria-current={inAgent?'page':undefined}><Icon name="agent" size={15}/>工作台</a>
-  </nav>;
-  const headerActions=<>
-    {library?.requires_login&&<form method="post" action="/logout"><button className="ghost-button">退出登录</button></form>}
-    <button className="icon-button" aria-label={`主题：${currentTheme.label}`} data-label={`主题：${currentTheme.label}`} title={`主题：${currentTheme.label}`} onClick={()=>setTheme(nextTheme.value)}><Icon name={currentTheme.icon}/></button>
-  </>;
-  const [collapsed,setCollapsed]=useState(()=>localStorage.getItem('sspace.listCollapsed')==='true');
-  useEffect(()=>{localStorage.setItem('sspace.listCollapsed',String(collapsed));},[collapsed]);
+  const wikiLink=<a className="icon-button" href={lastPage.current.wiki} aria-label="返回 Wiki" title="返回 Wiki">
+    <Icon name="back" size={18}/>
+  </a>;
+  const createButton=<button type="button" className="icon-button rail-item" aria-label="新建" data-label="新建"
+    aria-haspopup="dialog" onClick={()=>setCreateOpen(true)}><Icon name="plus"/></button>;
+  const wikiRail=desktop&&!inAgent;
+  const themeLabel=wikiRail?`切换到${nextTheme.label}`:`主题：${currentTheme.label}`;
+  const themeButton=<button type="button" className={wikiRail?'icon-button rail-item':'icon-button'}
+    aria-label={themeLabel} data-label={themeLabel} title={wikiRail?undefined:themeLabel}
+    aria-description={wikiRail?`当前主题为${currentTheme.label}`:undefined}
+    onClick={()=>setTheme(nextTheme.value)}><Icon name={currentTheme.icon}/></button>;
+  const logout=library?.requires_login&&<form method="post" action="/logout">
+    {wikiRail?<button className="icon-button rail-item" aria-label="退出登录" data-label="退出登录"><Icon name="logout"/></button>
+      :<button className="ghost-button">退出登录</button>}
+  </form>;
+  const headerActions=<>{logout}{themeButton}</>;
   const [tabSlot,setTabSlot]=useState<HTMLDivElement|null>(null);
   const agentFullscreen=inAgent&&!!library;
   const mainClass=[agentFullscreen&&'workbench',immersiveOn&&'immersive',mobileReading&&'mobile-reading',chromeHidden&&'chrome-hidden'].filter(Boolean).join(' ')||undefined;
   return <><a className="skip-link" href="#main" onClick={event=>{event.preventDefault();main.current?.focus();}}>跳到正文</a>
-    {!agentFullscreen&&!immersiveOn&&<header className={'module-bar'+(mobileReading?' mobile-reading':'')+(chromeHidden?' chrome-hidden':'')}>
-      {moduleSwitch}
+    {!wikiRail&&!agentFullscreen&&!immersiveOn&&<header className={'module-bar'+(mobileReading?' mobile-reading':'')+(chromeHidden?' chrome-hidden':'')}>
+      {inAgent?wikiLink:<nav className="module-switch" aria-label="模块切换">
+        <a href={currentHref} aria-current="page">Wiki</a>
+        <a href={lastPage.current.agent}>工作台</a>
+      </nav>}
       {(libraryView||route.page==='journal')&&<div className="module-tabs" ref={setTabSlot}/>}
       <div className="module-actions">{headerActions}</div>
     </header>}
     {!inAgent&&!immersiveOn&&<nav className={'nav-rail'+(mobileReading?' mobile-reading':'')} aria-label="快捷导航">
       <a className={'rail-brand'+(home?' active':'')} href="/" aria-label="知识总览" aria-current={home?'page':undefined} data-label="知识总览"><span className="brand-mark" aria-hidden="true"><BrandMark/></span></a>
-      <button className="icon-button rail-item" aria-label="快速跳转" data-label="快速跳转（⌘K）" onClick={()=>setPalette(true)}><Icon name="search"/></button>
-      <div className="rail-sep" aria-hidden="true"/>
       <div className="rail-group">
-        {railPrimary.map(railLink)}
-        <div className="rail-sep" aria-hidden="true"/>
-        {railPersonal.map(railLink)}
+        {desktop&&createButton}
+        <button className="icon-button rail-item" aria-label="搜索资料" data-label="搜索资料（⌘K）" onClick={()=>setPalette(true)}><Icon name="search"/></button>
       </div>
-      <div className="rail-footer">
-        <a className={'icon-button rail-item'+(route.page==='note-new'?' active':'')} aria-label="记一篇笔记" data-label="记一篇笔记" aria-current={route.page==='note-new'?'page':undefined} href={href({page:'note-new'})}><Icon name="plus"/></a>
+      <div className="rail-sep" aria-hidden="true"/>
+      <div className="rail-group" role="group" aria-label="资料与随笔">
+        {railLists.map(item=>railLink(item,desktop))}
       </div>
+      <div className="rail-sep" aria-hidden="true"/>
+      <div className="rail-group" role="group" aria-label="独立页面">
+        {railPages.map(item=>railLink(item))}
+      </div>
+      <div className="rail-footer">{desktop?<>
+        <a className="icon-button rail-item" href={lastPage.current.agent} aria-label="工作台" data-label="工作台"><Icon name="agent" size={18}/></a>
+        {themeButton}
+        {logout}
+      </>:createButton}</div>
     </nav>}
     <main className={mainClass} ref={main} id="main" tabIndex={-1}><div id="workspace">
       {!library ? error?<div className="empty error"><h2>知识库加载失败</h2><p>{error}</p><button onClick={()=>void refresh().catch(error=>setError(errorMessage(error)))}>重试</button></div>:<div className="loading">正在打开你的知识书房…</div>
-        : <Suspense fallback={<div className="loading">正在加载页面…</div>}>{home?<Home library={library}/>:['note-new','source-edit'].includes(route.page||'')?<NoteForm route={route} key={route.page+':'+(route.doc||'')} refresh={refresh} library={library} docId={route.page==='source-edit'?route.doc:undefined}/>:route.page==='annotations'?<RecentAnnotations library={library}/>:route.page==='graph'?<Graph library={library} route={route}/>:route.page==='agent'?<AgentRoute library={library} route={route} refresh={refresh} store={drafts} moduleSwitch={moduleSwitch} headerActions={headerActions}/>:<ReaderTabs collapsed={collapsed} setCollapsed={setCollapsed} tabSlot={tabSlot} onSidebar={setSidebar} immersive={immersiveOn} library={library} route={route} render={route=>
+        : <Suspense fallback={<div className="loading">正在加载页面…</div>}>{home?<Home library={library}/>:['note-new','source-edit'].includes(route.page||'')?<NoteForm route={route} key={route.page+':'+(route.doc||'')} refresh={refresh} library={library} docId={route.page==='source-edit'?route.doc:undefined}/>:route.page==='annotations'?<RecentAnnotations library={library}/>:route.page==='graph'?<Graph library={library} route={route}/>:route.page==='agent'?<AgentRoute library={library} route={route} refresh={refresh} store={drafts} wikiLink={wikiLink} headerActions={headerActions}/>:<ReaderTabs desktop={desktop} collapsed={collapsed} setCollapsed={setCollapsed} tabSlot={tabSlot} onSidebar={setSidebar} immersive={immersiveOn} library={library} route={route} render={route=>
           route.page==='journal'?<Journal anchor={route.anchor} id={route.doc} library={library} newEntry={route.mode==='new'} immersive={immersiveOn} onImmersiveChange={setImmersive} onChromeHiddenChange={setChromeHidden}/>:<LibraryPage library={library} libraryVersion={libraryVersion} route={route} onDocumentUpdated={updateDocumentTime} immersive={immersiveOn} onImmersiveChange={setImmersive} onChromeHiddenChange={setChromeHidden}/>
         }/>}</Suspense>}
     </div></main>
-    {palette&&library&&<CommandPalette library={library} onClose={()=>setPalette(false)}/>}
+    {createOpen&&<CreateDialog onClose={()=>setCreateOpen(false)} refresh={refresh} library={library}/>}
+    {palette&&library&&<CommandPalette library={library} onClose={()=>setPalette(false)} onSelect={next=>{
+      if(next.list)setCollapsed(false);
+      navigate(next);
+    }}/>}
   </>;
 }
