@@ -1,4 +1,6 @@
 const paths = {
+  sort: 'M7 4v16m-4-4 4 4 4-4M17 20V4m-4 4 4-4 4 4',
+  filter: 'M3 6h4m4 0h10M3 18h10m4 0h4M9 4a2 2 0 1 0 0 4 2 2 0 1 0 0-4M15 16a2 2 0 1 0 0 4 2 2 0 1 0 0-4',
   archive: 'M3 4h18v5H3zM5 9v11h14V9M10 13h4',
   logout: 'M9 3H4v18h5M9 12h12m-5-5 5 5-5 5',
   trash: 'M3 6h18M9 6V3h6v3M5 6l1 15h12l1-15M10 10v7M14 10v7',

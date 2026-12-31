@@ -25,8 +25,19 @@
 .search-scope { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: var(--text-xs); color: var(--ink-3); }
 .search-scope span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .search-scope button { flex-shrink: 0; border: 0; background: none; padding: 0; cursor: pointer; font-size: var(--text-xs); }
-.list-filters { display: flex; flex-wrap: wrap; gap: 6px; }
-.list-filters select { flex: 1 1 calc(50% - 3px); min-width: 0; max-width: none; height: 30px; padding: 0 24px 0 9px; background-position: right 9px center; font-size: var(--text-xs); }
+.list-tools { display: flex; align-items: center; }
+.list-tools select, .list-tool { height: 30px; font-size: var(--text-xs); }
+.sort-toggle { margin-left: auto; }
+.list-tool { border: 0; background: transparent; display: inline-flex; align-items: center; gap: 6px; padding: 0 8px; border-radius: var(--radius-sm); color: var(--ink-2); }
+.list-tool:hover, .sort-options button:hover { background-color: var(--bg-hover); }
+.list-tool[data-active=true], .list-tool:has(+ :popover-open) { color: var(--accent-ink); background: var(--accent-soft); }
+.list-filters { position: fixed; margin: 0; inset: -100vh auto auto 0; width: min(260px, 90vw); padding: 12px; border: 1px solid var(--line); border-radius: var(--radius-md); background: var(--bg-elev); box-shadow: var(--shadow-lg); }
+.list-filters:popover-open { display: grid; gap: 8px; }
+.sort-options { width: 148px; padding: 5px; }
+.sort-options:popover-open { gap: 2px; }
+.sort-options button { display: flex; align-items: center; justify-content: space-between; padding: 7px 10px; border: 0; border-radius: var(--radius-sm); background: transparent; color: var(--ink-2); font-size: var(--text-sm); }
+.sort-options button[aria-pressed=true] { color: var(--accent-ink); background: var(--accent-soft); }
+.list-filters select { min-width: 0; max-width: none; width: 100%; }
 .list-count { font-size: var(--text-xs); color: var(--ink-3); font-weight: 400; font-variant-numeric: tabular-nums; }
 #document-directory { padding: 6px 8px 24px; }
 .document-item { position: relative; display: block; padding: 14px; border-radius: var(--radius-md); margin-bottom: 3px; transition: background .12s; }

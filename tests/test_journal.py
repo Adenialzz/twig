@@ -27,6 +27,14 @@ class JournalTests(unittest.TestCase):
             journal(self.root, self.entry_id, {"title": "旧版", "body": "冲突", "revision": "stale"})
         self.assertEqual(caught.exception.status, 409)
 
+    def test_search_title_and_full_body(self):
+        body = "开头" * 1100 + "\n\n山里的松鼠"
+        saved = journal(self.root, self.entry_id, {"title": "旅行", "body": body, "revision": ""})
+        self.assertEqual(journal(self.root, query="旅行")[0]["id"], self.entry_id)
+        self.assertIn("松鼠", journal(self.root, query="松鼠")[0]["preview"])
+        journal(self.root, self.entry_id, {**saved, "body": "回家了"})
+        self.assertEqual(journal(self.root, query="松鼠"), [])
+
     def test_preview_omits_duplicate_title_and_keeps_source_intact(self):
         body = "## 今日随笔\n\n### 散步\n\n沿着**河边**走，见[路线](https://example.org/map)。"
         saved = journal(self.root, self.entry_id, {"title": "今日随笔", "body": body, "revision": ""})

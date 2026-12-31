@@ -1,3 +1,4 @@
+import {newUuid} from './uuid';
 import {lazy,Suspense,useLayoutEffect,useRef,useState} from 'react';
 import {api,errorMessage} from './api';
 import {Icon} from './Icon';
@@ -71,7 +72,7 @@ export function CreateDialog({onClose,refresh,library}:{onClose:()=>void;refresh
     }}
     onClick={event=>{if(event.target===event.currentTarget&&!sending)onClose();}}>
     <div className="create-body">
-      {!submitted&&<div className="create-options" role="tablist" aria-label="新建类型" onKeyDown={event=>{
+      {!submitted&&<div className="create-actions"><div className="create-options" role="tablist" aria-label="新建类型" onKeyDown={event=>{
         if(!['ArrowLeft','ArrowRight','Home','End'].includes(event.key))return;
         event.preventDefault();
         const next=event.key==='Home'?'note':event.key==='End'?'external':active==='note'?'external':'note';
@@ -88,6 +89,12 @@ export function CreateDialog({onClose,refresh,library}:{onClose:()=>void;refresh
                 dialog.current?.querySelector<HTMLElement>('[role="tabpanel"]:not([hidden]) [data-entry]')?.focus();
             });
           }}><Icon name={icon} size={16}/>{label}</button>)}
+      </div>
+        <button type="button" className="ghost-button" disabled={sending} onClick={()=>{
+          const doc=newUuid();
+          navigate({page:'journal',doc,mode:'new'});
+          if(currentRoute().doc===doc)onClose();
+        }}><Icon name="journal" size={16}/>写随笔</button>
       </div>}
       <div role="tabpanel" id="create-panel-note" aria-labelledby="create-tab-note" hidden={active!=='note'}>
         {noteOpened&&<Suspense fallback={<p role="status">正在打开笔记…</p>}>

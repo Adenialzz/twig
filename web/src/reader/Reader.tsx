@@ -9,7 +9,8 @@ import {href,isReading,navigate} from '../route';
 import {useReadingPosition} from './useReadingPosition';
 import {useReadingChrome} from './useReadingChrome';
 import {Markdown} from '../Markdown';
-import {Highlight,Search} from '../Search';
+import {ListHeader} from './ListHeader';
+import {Highlight} from '../Search';
 import {FloatingSummary,Summary} from './Summary';
 import {Icon} from '../Icon';
 import {useSearch} from '../useSearch';
@@ -71,18 +72,17 @@ export function LibraryPage({library,libraryVersion=0,route,onDocumentUpdated,im
   const searchAll=()=>filter({page:'library',q:route.q},true);
   const directory=(
       <section ref={list} className="document-list" id={workspace?'reader-list':undefined} hidden={workspace?.collapsed} aria-label="资料列表">
-        <header className="list-head">
-          <div className="list-label"><h2>{route.q?(scopeText?`在「${scopeText}」中搜索`:'匹配资料'):title}</h2><span className="list-count">{results.length} 篇</span>{(route.type==='user_note'||route.collection)&&<a className="icon-button" aria-label="记一篇笔记" title="记一篇笔记" href={href({page:'note-new',...(route.collection?{collection:route.collection}:{})})}><Icon name="plus"/></a>}{!workspace&&<button className="icon-button desktop-list-toggle" aria-label="收起资料列表" title="收起资料列表（]）" onClick={()=>setListCollapsed(true)}><Icon name="sidebar"/></button>}</div>
-          <Search key={href({...filters,q:'',sort:''})} value={route.q} onSearch={q=>filter({...filters,q,sort:''},true)}/>
-          {query&&scopeText&&<div className="search-scope"><span>仅搜「{scopeText}」</span><button type="button" className="text-link" onClick={searchAll}>改搜全库</button></div>}
-          <div className="list-filters">
+        <ListHeader key={href({...filters,q:'',sort:''})} title={route.q?(scopeText?`在「${scopeText}」中搜索`:'匹配资料'):title} count={results.length}
+          query={route.q} onSearch={q=>filter({...filters,q,sort:''},true)}
+          onCollapse={workspace?undefined:()=>setListCollapsed(true)}
+          scope={query&&scopeText&&<div className="search-scope"><span>仅搜「{scopeText}」</span><button type="button" className="text-link" onClick={searchAll}>改搜全库</button></div>}
+          filtered={!!(route.topic||route.collection||route.type?.startsWith('resource:'))}
+          filters={<>
             <select aria-label="按主题筛选" value={route.topic || ''} onChange={event=>filter({...filters,topic:event.target.value})}><option value="">全部主题</option>{library.topics.map(t=><option key={t.slug} value={t.slug}>{t.name}</option>)}</select>
             {!singleTypeScope&&<select aria-label="按资料集筛选" value={route.collection || ''} onChange={event=>filter({...filters,collection:event.target.value})}><option value="">全部资料集</option>{library.collections.map(collection=><option key={collection.name} value={collection.name}>{collection.name}</option>)}</select>}
             {externalScope ? <select aria-label="按资料类型筛选" value={route.type || 'external_resource'} onChange={event=>filter({...filters,type:event.target.value})}><option value="external_resource">全部外部资料</option>{Object.entries(resourceTypeNames).map(([kind,name])=><option key={kind} value={`resource:${kind}`}>{name}</option>)}</select>
               : !singleTypeScope && <select aria-label="按资料类型筛选" value={route.type || ''} onChange={event=>filter({...filters,type:event.target.value})}><option value="">全部类型</option>{Object.entries(typeFilters).map(([value,name])=><option key={value} value={value}>{name}</option>)}</select>}
-            <select aria-label="排列方式" value={sort} onChange={event=>filter({...filters,sort:event.target.value})}>{query&&<option value="relevance">相关度</option>}<option value="recent">最近收录</option><option value="updated">最近更新</option><option value="title">标题排序</option></select>
-          </div>
-        </header>
+          </>} sort={sort} onSort={sort=>filter({...filters,sort})}/>
         <div id={active?'document-directory':undefined} onScroll={event=>{
           const el=event.currentTarget;
           if(visibleCount<results.length && el.scrollTop+el.clientHeight>=el.scrollHeight-240)setVisibleCount(c=>c+LIST_BATCH);

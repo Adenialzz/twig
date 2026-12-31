@@ -138,3 +138,20 @@ it('keeps scroll position in the journal editor across autosave and restores sav
   expect(readerScrollTo).not.toHaveBeenCalled();
   expect(scrollBody.scrollTop).toBe(520);
 });
+
+it('sorts journal titles and searches only journal entries',async()=>{
+  const rows=[{id:'b',title:'B',preview:'',modified:2},{id:'a',title:'A',preview:'',modified:1}];
+  vi.stubGlobal('fetch',vi.fn(async(url:string)=>new Response(JSON.stringify(url==='/api/journal?q=park'?rows.slice(1):rows))));
+  render(<Journal library={library} newEntry={false}/>);
+  const list=within(screen.getByRole('region',{name:'随笔列表'}));
+  await list.findByText('B');
+  fireEvent.click(list.getByText('标题排序'));
+  expect(list.getAllByRole('heading',{level:3}).map(el=>el.textContent)).toEqual(['A','B']);
+  const input=list.getByRole('searchbox',{name:'搜索随笔'});
+  fireEvent.change(input,{target:{value:'park'}});
+  fireEvent.keyDown(input,{key:'Enter'});
+  await list.findByText('1 篇');
+  expect(list.queryByText('B')).toBeNull();
+  fireEvent.click(list.getByLabelText('清空搜索'));
+  await list.findByText('B');
+});

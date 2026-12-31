@@ -50,7 +50,7 @@ test('窄屏打开资料使用短链接，浏览器后退和刷新后返回列�
     await expect(list.getByRole('heading',{level:2,name:/笔记/})).toBeVisible();
     await expect(list.getByRole('searchbox')).toHaveValue('词典');
     await expect(list.getByLabel('按主题筛选')).toHaveValue('nlp');
-    await expect(list.getByLabel('排列方式')).toHaveValue('title');
+    await expect(list.getByText('标题排序',{exact:true})).toHaveAttribute('aria-pressed','true');
     await expect(result).toHaveAttribute('href','/doc/read01');
   };
   await checkFilters();
@@ -183,4 +183,45 @@ test('首页就地预览搜索结果，Esc 恢复待整理列表，回车打开�
   const list=page.getByRole('region',{name:'资料列表'});
   await expect(list.getByRole('link',{name:/分词实验/})).toBeVisible();
   await expect(list.getByRole('link',{name:/零散想法/})).toHaveCount(0);
+});
+
+test('四种列表的标题、搜索和排序对齐，筛选弹层不挤动正文',async({page})=>{
+  await page.route('**/api/journal*',route=>route.fulfill({json:[]}));
+  const rail=page.getByRole('navigation',{name:'快捷导航'});
+  const checkPosition=async(side:'left'|'right')=>{
+    await expect.poll(()=>page.locator('.list-filters:popover-open').evaluate((menu,edge)=>{
+      const button=menu.previousElementSibling!.getBoundingClientRect();
+      const rect=menu.getBoundingClientRect();
+      return [Math.round(rect[edge]-button[edge]),Math.round(rect.top-button.bottom)];
+    },side)).toEqual([0,6]);
+  };
+  let height;
+  for(const name of ['外部资料','专题文章','笔记','随笔']){
+    await rail.getByRole('link',{name,exact:true}).click();
+    const head=page.locator('.list-head');
+    await expect(head.getByRole('heading',{name,exact:true})).toBeVisible();
+    await expect(head.getByRole('searchbox')).toBeVisible();
+    const sort=head.getByRole('button',{name:'排序',exact:true});
+    await sort.click();
+    await checkPosition('right');
+    const options=head.getByRole('group',{name:'排列方式'});
+    await expect(options.getByRole('button',{name:'最近更新'})).toHaveAttribute('aria-pressed','true');
+    await expect(options.getByText('最近收录')).toHaveCount(name==='随笔'?0:1);
+    await options.getByRole('button',{name:'标题排序'}).click();
+    await expect(options).toBeHidden();
+    await sort.click();
+    await expect(options.getByText('标题排序')).toHaveAttribute('aria-pressed','true');
+    await page.keyboard.press('Escape');
+    await expect(head.locator('[aria-label="记一篇笔记"], [aria-label="写随笔"]')).toHaveCount(0);
+    height??=(await head.boundingBox())!.height;
+    expect((await head.boundingBox())!.height).toBe(height);
+    if(name==='随笔')break;
+    await head.getByRole('button',{name:'筛选'}).click();
+    await checkPosition('left');
+    await expect(head.getByLabel('按主题筛选')).toBeInViewport({ratio:1});
+    expect((await head.boundingBox())!.height).toBe(height);
+    await page.keyboard.press('Escape');
+    await expect(head.getByLabel('按主题筛选')).toBeHidden();
+    await expect(head).toBeVisible();
+  }
 });

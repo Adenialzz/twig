@@ -24,7 +24,7 @@ it('defaults to latest updates by actual instant with unknown dates last',()=>{
   const titles=()=>screen.getAllByRole('link').filter(link=>link.classList.contains('document-item')).map(link=>link.querySelector('h3')?.textContent);
   expect(titles()).toEqual(['相关资料','测试笔记','未知更新时间']);
   expect(screen.getByText('最近更新 2026.10.28')).toBeTruthy();
-  expect((screen.getByRole('combobox',{name:'排列方式'}) as HTMLSelectElement).value).toBe('updated');
+  expect(screen.getByText('最近更新').getAttribute('aria-pressed')).toBe('true');
   expect(screen.getByText('收录于 2026.10.05')).toBeTruthy();
   expect(screen.getAllByText('更新 2026.10.28')).toHaveLength(2);
   rerender(<LibraryPage library={library} route={{doc:'abc123'}}/>);
@@ -41,25 +41,25 @@ it('filters article documents and opens their local original',async()=>{
   expect(screen.queryByRole('heading',{name:'相关资料',level:3})).toBeNull();
   expect(screen.getByRole('link',{name:/打开 Markdown/}).getAttribute('href')).toBe('/source/articles/%E6%96%87%E7%AB%A0.md');
   expect(screen.queryByText(/草稿或共识状态以原文元信息为准/)).toBeNull();
-  expect(screen.queryByRole('combobox',{name:'按资料类型筛选'})).toBeNull();
+  expect(screen.queryByLabelText('按资料类型筛选')).toBeNull();
 });
 it('distinguishes local and external articles in filters without repeating the type on list rows',()=>{
   const data=structuredClone(library);
   data.documents[0]={...data.documents[0],doc_type:'article',source:'source/articles/文章.md'};
   data.documents[1]={...data.documents[1],doc_type:'external_resource',resource_type:'article',topics:[],source:'https://example.com/article'};
   const {rerender}=render(<LibraryPage library={data} route={{page:'library'}}/>);
-  expect(screen.getByRole('option',{name:'专题文章'})).toHaveProperty('value','article');
-  expect(screen.getByRole('option',{name:'文章'})).toHaveProperty('value','resource:article');
+  expect(screen.getByRole('option',{name:'专题文章',hidden:true})).toHaveProperty('value','article');
+  expect(screen.getByRole('option',{name:'文章',hidden:true})).toHaveProperty('value','resource:article');
   rerender(<LibraryPage library={data} route={{type:'article'}}/>);
   expect(screen.getByRole('heading',{name:'专题文章',level:2})).toBeTruthy();
   expect(screen.getByRole('heading',{name:'测试笔记',level:3})).toBeTruthy();
   expect(screen.queryByRole('heading',{name:'相关资料',level:3})).toBeNull();
-  expect(screen.queryByRole('combobox',{name:'按资料类型筛选'})).toBeNull();
+  expect(screen.queryByLabelText('按资料类型筛选')).toBeNull();
   rerender(<LibraryPage library={data} route={{type:'resource:article'}}/>);
   expect(screen.getByRole('heading',{name:'相关资料',level:3})).toBeTruthy();
   expect(screen.queryByRole('heading',{name:'测试笔记',level:3})).toBeNull();
-  expect(screen.getByRole('option',{name:'全部外部资料'})).toHaveProperty('value','external_resource');
-  expect(screen.queryByRole('option',{name:'专题文章'})).toBeNull();
+  expect(screen.getByRole('option',{name:'全部外部资料',hidden:true})).toHaveProperty('value','external_resource');
+  expect(screen.queryByRole('option',{name:'专题文章',hidden:true})).toBeNull();
   expect(screen.getByRole('heading',{name:'文章',level:2})).toBeTruthy();
   const item=screen.getByRole('link',{name:/相关资料/});
   expect(item.querySelector('.item-meta')?.textContent).toBe('收录 2026.10.04');
@@ -111,7 +111,7 @@ it('uses server ranking and highlights the matching excerpt',async()=>{
   const links=screen.getAllByRole('link').filter(link=>link.classList.contains('document-item'));
   expect(links.map(link=>link.querySelector('h3')?.textContent)).toEqual(['相关资料','测试笔记']);
   expect(links[0].querySelectorAll('mark')).toHaveLength(2);
-  expect((screen.getByRole('combobox',{name:'排列方式'}) as HTMLSelectElement).value).toBe('relevance');
+  expect(screen.getByText('相关度').getAttribute('aria-pressed')).toBe('true');
 });
 it('does not show stale results when the query changes, even if the old request completes late',async()=>{
   const pending:((response:Response)=>void)[]=[];
@@ -140,7 +140,7 @@ it('combines collection and topic filters, shows membership and keeps ungrouped 
   expect(screen.queryByRole('heading',{name:'相关资料',level:3})).toBeNull();
   expect(screen.getByRole('link',{name:'资料集：dots'}).getAttribute('href')).toBe('/library?collection=dots');
   expect(screen.getByRole('link',{name:'资料集：看山 Agent'}).getAttribute('href')).toBe('/library?collection=%E7%9C%8B%E5%B1%B1+Agent');
-  fireEvent.change(screen.getByRole('combobox',{name:'按资料集筛选'}),{target:{value:''}});
+  fireEvent.change(screen.getByLabelText('按资料集筛选'),{target:{value:''}});
   expect(new URLSearchParams(location.search.slice(1)).get('collection')).toBeNull();
   expect(new URLSearchParams(location.search.slice(1)).get('topic')).toBe('agent');
   rerender(<LibraryPage library={data} route={{page:'library'}}/>);

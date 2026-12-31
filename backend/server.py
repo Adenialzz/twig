@@ -399,7 +399,7 @@ class Handler(SimpleHTTPRequestHandler):
             requires_login = self._local(public=url.path in self.PUBLIC_ICONS)
             query = parse_qs(url.query)
             if url.path == "/api/journal":
-                self._json(journal(ROOT, query.get("id", [None])[0]))
+                self._json(journal(ROOT, query.get("id", [None])[0], query=query.get("q", [""])[0]))
             elif url.path == "/api/library":
                 self._json({**reader_data(), "requires_login": requires_login}, etag=True)
             elif url.path == "/api/annotations/recent":

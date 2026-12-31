@@ -149,7 +149,7 @@ it('saves from the card and opens the updated source without a leave warning',as
   expect(location.pathname+location.search).toBe('/doc/abc123/source');
   fireEvent.keyDown(document.body,{key:']'});
   expect(screen.getByRole('heading',{level:2,name:'笔记'})).toBeTruthy();
-  expect(screen.getByLabelText('排列方式')).toHaveProperty('value','title');
+  expect(screen.getByText('标题排序').getAttribute('aria-pressed')).toBe('true');
   expect(refresh).toHaveBeenCalledOnce();
   expect(confirm).not.toHaveBeenCalled();
 });

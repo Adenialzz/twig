@@ -15,7 +15,9 @@ test('无标题随笔自动保存后可以从列表重新打开',async({page})=>
       [...entries].map(([id,value])=>({id,title:value.title,preview:value.body,modified:1}))});
   });
   await page.goto('/journal');
-  await page.locator('.list-head').getByRole('button',{name:'写随笔'}).click();
+  await expect(page.locator('.list-head').getByRole('button',{name:'写随笔'})).toHaveCount(0);
+  await page.getByRole('button',{name:'新建',exact:true}).click();
+  await page.getByRole('dialog').getByRole('button',{name:'写随笔'}).click();
   await page.locator('textarea').fill('雨停时去了公园');
   await expect.poll(()=>entries.size).toBe(1);
   await page.locator('textarea').fill('雨停时去了公园。');

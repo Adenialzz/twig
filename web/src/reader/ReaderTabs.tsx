@@ -98,7 +98,7 @@ export function ReaderTabs({route,library,render,immersive,onSidebar,tabSlot,col
   useEffect(()=>{
     if(!listOpen)return;
     function escape(event:KeyboardEvent){
-      if(event.key!=='Escape'||event.isComposing||event.defaultPrevented||document.querySelector('dialog[open],[aria-modal="true"]'))return;
+      if(event.key!=='Escape'||event.isComposing||event.defaultPrevented||document.querySelector('dialog[open],[aria-modal="true"],.list-filters:popover-open'))return;
       // 浮层先响应 Esc，避免同时清空检索词或关闭下层编辑器。
       event.preventDefault();
       event.stopPropagation();

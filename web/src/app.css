@@ -429,7 +429,8 @@ dialog::backdrop { overflow: hidden; overscroll-behavior: contain; }
   box-shadow: var(--shadow-lg);
 }
 .create-body { padding: 22px 24px 20px; }
-.create-options { display: flex; gap: 4px; padding: 4px; border-radius: var(--radius-md); background: var(--bg-sunken); }
+.create-actions { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.create-options { flex: 1 1 240px; display: flex; gap: 4px; padding: 4px; border-radius: var(--radius-md); background: var(--bg-sunken); }
 .create-options button {
   display: flex;
   flex: 1;

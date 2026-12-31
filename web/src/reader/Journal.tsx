@@ -1,3 +1,4 @@
+import {ListHeader} from './ListHeader';
 import {ReaderTab,Workspace,useListPosition} from './ReaderTabs';
 import {newUuid} from '../uuid';
 import {handleEditorKeys,useEditorShortcuts} from './finishOnEscape';
@@ -23,13 +24,14 @@ const list={page:'journal'};
 function formatModified(seconds:number){
   const d=new Date(seconds*1000);
   const pad=(n:number)=>String(n).padStart(2,'0');
-  return `${d.getFullYear()}.${pad(d.getMonth()+1)}.${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
+  return `${d.getFullYear()}.${pad(d.getMonth()+1)}.${pad(d.getDate())}`;
 }
 
 export function Journal({id,library,newEntry,anchor,immersive=false,onImmersiveChange,onChromeHiddenChange}:{anchor?:string;id?:string;library:Library;newEntry:boolean;immersive?:boolean;onImmersiveChange?:(value:boolean)=>void;onChromeHiddenChange?:(hidden:boolean)=>void}){
   const workspace=useContext(Workspace);
   const active=workspace?.showList??true;
-  const [rows,setRows]=useState<Row[]>([]),[listReady,setListReady]=useState(false),[listError,setListError]=useState('');
+  const [query,setQuery]=useState(''),[sort,setSort]=useState('updated');
+  const [entries,setEntries]=useState<Row[]>([]),[listReady,setListReady]=useState(false),[listError,setListError]=useState('');
   const [localCollapsed,setLocalCollapsed]=useState(false);
   const listCollapsed=workspace?.collapsed??localCollapsed;
   const setListCollapsed=workspace?.setCollapsed??setLocalCollapsed;
@@ -37,17 +39,18 @@ export function Journal({id,library,newEntry,anchor,immersive=false,onImmersiveC
   const loadList=useCallback(async(signal?:AbortSignal)=>{
     const seq=++listRequest.current;
     try{
-      const entries=await api<Row[]>('/api/journal',undefined,signal);
-      if(!signal?.aborted&&seq===listRequest.current){setRows(entries);setListError('');setListReady(true);}
+      const result=await api<Row[]>(query?'/api/journal?q='+encodeURIComponent(query):'/api/journal',undefined,signal);
+      if(!signal?.aborted&&seq===listRequest.current){setEntries(result);setListError('');setListReady(true);}
     }catch(reason){
       if(!isAbort(reason)&&seq===listRequest.current){setListError(errorMessage(reason));setListReady(true);}
     }
-  },[]);
+  },[query]);
   useEffect(()=>{
     const abort=new AbortController();
     if(active)void loadList(abort.signal);
     return ()=>abort.abort();
   },[active,loadList]);
+  const rows=sort==='title'?[...entries].sort((a,b)=>(a.title||a.preview).localeCompare(b.title||b.preview,'zh-CN')):entries;
   const index=rows.findIndex(row=>row.id===id);
   const prev=index>0?rows[index-1]:undefined,next=id&&index>=0?rows[index+1]:undefined;
   const listRef=useListPosition(listCollapsed,id,index);
@@ -65,22 +68,17 @@ export function Journal({id,library,newEntry,anchor,immersive=false,onImmersiveC
   const createEntry=()=>navigate({...list,doc:newUuid(),mode:'new'});
   const directory=(
       <section ref={listRef} className="document-list" id={workspace?'reader-list':undefined} hidden={workspace?.collapsed} aria-label="随笔列表">
-        <header className="list-head">
-          <div className="list-label">
-            <h2>随笔</h2>
-            <span className="list-count">{rows.length} 篇</span>
-            <button className="icon-button" aria-label="写随笔" title="写随笔" onClick={createEntry}><Icon name="plus"/></button>
-            {!workspace&&<button className="icon-button desktop-list-toggle" aria-label="收起随笔列表" title="收起随笔列表（]）" onClick={()=>setListCollapsed(true)}><Icon name="sidebar"/></button>}
-          </div>
-        </header>
+        <ListHeader journal title="随笔" count={rows.length} query={query} onSearch={value=>setQuery(value.trim())}
+          onCollapse={workspace?undefined:()=>setListCollapsed(true)} sort={sort} onSort={setSort}/>
         <div id={active?'document-directory':undefined}>
           {listError&&<div className="empty error" role="alert"><p>读取列表失败：{listError}</p><button onClick={()=>void loadList()}>重试</button></div>}
           {!listError&&!listReady&&<div className="loading" role="status">正在读取随笔…</div>}
-          {!listError&&listReady&&!rows.length&&<div className="empty"><h2>还没有随笔</h2><p>随手记下此刻的想法，自动保存、不进知识库。</p><button onClick={createEntry}>写随笔</button></div>}
+          {!listError&&listReady&&!rows.length&&query&&<div className="empty"><h2>没有找到随笔</h2><button onClick={()=>setQuery('')}>查看全部随笔</button></div>}
+          {!listError&&listReady&&!rows.length&&!query&&<div className="empty"><h2>还没有随笔</h2><p>随手记下此刻的想法，自动保存、不进知识库。</p><button onClick={createEntry}>写随笔</button></div>}
           {rows.map(row=><a key={row.id} className={'document-item'+(id===row.id?' active':'')} aria-current={id===row.id?'page':undefined} href={href({...list,doc:row.id})}>
             <h3>{row.title||row.preview||'无标题随笔'}</h3>
             {row.title&&row.preview&&<p>{row.preview}</p>}
-            <div className="item-meta"><span>{formatModified(row.modified)}</span></div>
+            <div className="item-meta">更新 {formatModified(row.modified)}</div>
           </a>)}
         </div>
       </section>

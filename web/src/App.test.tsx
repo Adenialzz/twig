@@ -218,13 +218,13 @@ it('filters collections and topics in library and switches to another list from 
   expect(within(rail).getByRole('link',{name:'专题文章'})).toBeTruthy();
   expect(document.getElementById('space-navigation')).toBeNull();
   // 通过资料列表筛选栏直接切到资料集与主题
-  await userEvent.selectOptions(screen.getByRole('combobox',{name:'按资料集筛选'}),'dots');
+  await userEvent.selectOptions(screen.getByLabelText('按资料集筛选'),'dots');
   await screen.findByRole('heading',{name:'dots',level:2});
   expect(screen.getByRole('searchbox',{name:'搜索知识库'}).closest('.document-list')).toBeTruthy();
   expect(screen.getByRole('heading',{name:'测试笔记',level:3})).toBeTruthy();
   expect(screen.queryByRole('heading',{name:'相关资料',level:3})).toBeNull();
   expect(within(rail).getByRole('link',{name:'外部资料'}).getAttribute('aria-current')).toBeNull();
-  await userEvent.selectOptions(screen.getByRole('combobox',{name:'按主题筛选'}),'agent');
+  await userEvent.selectOptions(screen.getByLabelText('按主题筛选'),'agent');
   await screen.findByRole('heading',{name:'Agent 工程',level:2});
   // 直接从常驻窄栏切到外部资料
   await userEvent.click(within(rail).getByRole('link',{name:'外部资料'}));
@@ -267,8 +267,8 @@ it('dismisses the list on selection, outside click and Escape, keeping its filte
   history.replaceState(null,'','/notes');
   render(<App/>);
   const notes=await screen.findByRole('link',{name:'笔记'});
-  await userEvent.selectOptions(screen.getByRole('combobox',{name:'按主题筛选'}),'agent');
-  await userEvent.selectOptions(screen.getByRole('combobox',{name:'排列方式'}),'title');
+  await userEvent.selectOptions(screen.getByLabelText('按主题筛选'),'agent');
+  await userEvent.click(screen.getByText('标题排序'));
   await userEvent.click(screen.getByRole('heading',{name:'测试笔记',level:3}));
   await screen.findByText('笔记卡片正文');
   expect(location.pathname+location.search).toBe('/doc/abc123');
@@ -288,7 +288,7 @@ it('dismisses the list on selection, outside click and Escape, keeping its filte
     const list=screen.getByRole('region',{name:'资料列表'});
     expect(notes.getAttribute('aria-expanded')).toBe('true');
     expect(within(list).getByDisplayValue('Agent 工程')).toBeTruthy();
-    expect(within(list).getByDisplayValue('标题排序')).toBeTruthy();
+    expect(within(list).getByText('标题排序').getAttribute('aria-pressed')).toBe('true');
     await dismiss();
     expect(notes.getAttribute('aria-expanded')).toBe('false');
     expect(document.activeElement).toBe(notes);
