@@ -36,7 +36,6 @@ struct WikiView: View {
     @State private var collecting = false
     @State private var query = ""
     @State private var error: String?
-    @FocusState private var searching: Bool
 
     private var accent: Color { scheme == .dark ? .mint : wikiAccent }
     private var term: String { query.trimmingCharacters(in: .whitespacesAndNewlines) }
@@ -58,9 +57,13 @@ struct WikiView: View {
         }
         .scrollDismissesKeyboard(.interactively)
         .tint(accent)
-        .task { await reload() }
+        .navigationTitle("Wiki")
+        #if os(iOS)
+        .toolbar(.hidden, for: .navigationBar)
+        #endif
+        .task { if library == nil { await reload() } }
         .refreshable { await reload() }
-        .sheet(item: $shortcut) { item in
+        .navigationDestination(item: $shortcut) { item in
             switch item {
             case .offline: OfflineView()
             case .graph, .annotations:
@@ -72,10 +75,10 @@ struct WikiView: View {
                 }
             }
         }
-        .sheet(item: $topic) { topic in
+        .navigationDestination(item: $topic) { topic in
             WikiPage(api: api, title: topic.name, path: "topic/" + topic.slug, history: history)
         }
-        .sheet(item: $selected) { doc in
+        .navigationDestination(item: $selected) { doc in
             if let library, let history {
                 let suffix = term.isEmpty && section == .reads ? history.reads.first { $0.id == doc.id }?.suffix : nil
                 ReadingView(doc: doc, history: history, api: api, library: library, path: "doc/" + doc.id + (suffix ?? ""))
@@ -118,16 +121,7 @@ struct WikiView: View {
                     .disabled(library == nil && item != .offline)
                 }
             }
-            HStack(spacing: 8) {
-                Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
-                TextField("搜索资料", text: $query).focused($searching).submitLabel(.search)
-                    .autocorrectionDisabled().onSubmit { searching = false }
-                if !query.isEmpty {
-                    Button("清除搜索", systemImage: "xmark.circle.fill") { query = "" }
-                        .labelStyle(.iconOnly).foregroundStyle(.secondary)
-                }
-            }.padding(.horizontal, 12).frame(minHeight: 44)
-                .background(Color.secondary.opacity(0.13), in: RoundedRectangle(cornerRadius: 12))
+            WikiSearchField(query: $query)
         }.padding(.top, 10).padding(.bottom, 15)
     }
 
@@ -252,5 +246,38 @@ struct WikiRow<Detail: View>: View {
             }.padding(.vertical, 14).contentShape(Rectangle())
         }.buttonStyle(.plain)
         Divider()
+    }
+}
+
+struct WikiSearchField: View {
+    @Binding var query: String
+    @FocusState private var searching: Bool
+
+    var body: some View {
+        HStack(spacing: 8) {
+            Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
+            TextField("搜索资料", text: $query).focused($searching).submitLabel(.search)
+                .autocorrectionDisabled().onSubmit { searching = false }
+            if !query.isEmpty {
+                Button("清除搜索", systemImage: "xmark.circle.fill") { query = "" }
+                    .labelStyle(.iconOnly).foregroundStyle(.secondary)
+            }
+        }.padding(.horizontal, 12).frame(minHeight: 44)
+            .background(Color.secondary.opacity(0.13), in: RoundedRectangle(cornerRadius: 12))
+    }
+}
+
+extension View {
+    func wikiSectionTitle(_ title: String) -> some View {
+        #if os(iOS)
+        self.navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Text(title).font(.headline).accessibilityAddTraits(.isHeader)
+                }
+            }
+        #else
+        navigationTitle(title)
+        #endif
     }
 }

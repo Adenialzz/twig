@@ -22,25 +22,24 @@ struct RootView: View {
     @State private var connecting = false
     @State private var filter = ""
     @State private var tab = 0
-    @State private var offline = false
     @State private var scanning = false
 
     var body: some View {
         @Bindable var model = model
         if let api = model.client {
-            NavigationStack(path: $model.path) {
-                Group {
-                    if let state = model.snapshot {
-                        TabView(selection: $tab) {
-                            Dashboard(state: state, search: nil)
-                                .tabItem { Label("首页", systemImage: "house") }
-                                .badge(state.waiting.count).tag(0)
-                            Dashboard(state: state, search: filter)
-                                .searchable(text: $filter, prompt: "搜索项目或会话")
-                                .tabItem { Label("工作台", systemImage: "bubble.left.and.bubble.right") }.tag(1)
-                            WikiView(api: api).tabItem { Label("Wiki", systemImage: "books.vertical") }.tag(2)
-                            Reader(api: api, path: "journal")
-                                .tabItem { Label("随笔", systemImage: "book") }.tag(3)
+            Group {
+                if let state = model.snapshot {
+                    TabView(selection: $tab) {
+                        dashboard(state, index: 0)
+                            .tabItem { Label("首页", systemImage: "house") }
+                            .badge(state.waiting.count).tag(0)
+                        dashboard(state, index: 1)
+                            .tabItem { Label("工作台", systemImage: "bubble.left.and.bubble.right") }.tag(1)
+                        NavigationStack { WikiView(api: api) }
+                            .tabItem { Label("Wiki", systemImage: "books.vertical") }.tag(2)
+                        Reader(api: api, path: "journal")
+                            .tabItem { Label("随笔", systemImage: "book") }.tag(3)
+                        NavigationStack {
                             Form {
                                 LabeledContent("当前主机", value: api.origin.absoluteString)
                                 LabeledContent("连接状态", value: model.warning == nil ? "已连接" : "重新连接中")
@@ -61,25 +60,13 @@ struct RootView: View {
                                     }
                                 }
                             }.formStyle(.grouped)
-                                .tabItem { Label("设置", systemImage: "gearshape") }.tag(4)
-                        }
-                        .tint(tab == 2 ? wikiAccent : .teal)
-                        .sheet(isPresented: $model.creating) { NewChat(model: model, state: state) }
-                    } else {
-                        ProgressView("正在读取会话")
+                            .navigationTitle("设置")
+                        }.tabItem { Label("设置", systemImage: "gearshape") }.tag(4)
                     }
-                }
-                .navigationTitle(["任务中心", "工作台", "Wiki", "随笔", "设置"][tab])
-                #if os(iOS)
-                .toolbar(tab == 2 || tab == 3 ? .hidden : .visible, for: .navigationBar)
-                #endif
-                .navigationDestination(for: String.self) { id in ChatView(model: model, id: id) }
-                .toolbar {
-                    if tab < 2 && model.snapshot != nil {
-                        Button("新建会话", systemImage: "square.and.pencil") {
-                            model.creating = true
-                        }
-                    }
+                    .tint(tab == 2 ? wikiAccent : .teal)
+                    .sheet(isPresented: $model.creating) { NewChat(model: model, state: state) }
+                } else {
+                    ProgressView("正在读取会话")
                 }
             }
             .safeAreaInset(edge: .top) {
@@ -93,6 +80,30 @@ struct RootView: View {
             }
         } else {
             login
+        }
+    }
+
+    private func dashboard(_ state: Workbench, index: Int) -> some View {
+        @Bindable var model = model
+        return NavigationStack(path: tab == index ? $model.path : .constant([])) {
+            Group {
+                if index == 0 {
+                    Dashboard(state: state, search: nil)
+                } else {
+                    Dashboard(state: state, search: filter)
+                        .searchable(text: $filter, prompt: "搜索项目或会话")
+                }
+            }
+            .navigationTitle(index == 0 ? "任务中心" : "工作台")
+            .navigationDestination(for: String.self) { id in
+                ChatView(model: model, id: id)
+                    #if os(iOS)
+                    .toolbar(.hidden, for: .tabBar)
+                    #endif
+            }
+            .toolbar {
+                Button("新建会话", systemImage: "square.and.pencil") { model.creating = true }
+            }
         }
     }
 
@@ -149,8 +160,9 @@ struct RootView: View {
                     }
                 }
                 .disabled(password.isEmpty || host.isEmpty)
-                Button("离线阅读", systemImage: "arrow.down.circle") { offline = true }
-                    .sheet(isPresented: $offline) { OfflineView() }
+                NavigationLink { OfflineView() } label: {
+                    Label("离线阅读", systemImage: "arrow.down.circle")
+                }
             }
             .disabled(connecting)
             .formStyle(.grouped)

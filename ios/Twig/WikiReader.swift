@@ -47,31 +47,31 @@ struct ReadingView: View {
     let api: TwigClient
     let library: Library
     let path: String
-    @Environment(\.dismiss) private var dismiss
     @State private var result: String?
     @State private var saving = false
     var body: some View {
-        NavigationStack {
-            VStack {
-                if let result { Text(result).font(.caption) }
-                Reader(history: history, api: api, path: path)
-            }.navigationTitle(doc.title)
-                .toolbar {
-                    ToolbarItem(placement: .cancellationAction) { Button("完成") { dismiss() } }
-                    ToolbarItem(placement: .primaryAction) {
-                        Button("保存离线副本", systemImage: "arrow.down.circle") {
-                            saving = true
-                            Task {
-                                defer { saving = false }
-                                do {
-                                    let copy = try await api.offlineCopy(doc, in: library)
-                                    try copy.save()
-                                    result = "已保存 Markdown 副本，退出登录后仍可阅读。"
-                                } catch { result = error.localizedDescription }
-                            }
-                        }.disabled(saving)
+        VStack {
+            if let result { Text(result).font(.caption) }
+            Reader(history: history, api: api, path: path)
+        }
+        .navigationTitle(doc.title)
+        #if os(iOS)
+        .navigationBarTitleDisplayMode(.inline)
+        #endif
+        .toolbar {
+            ToolbarItem(placement: .primaryAction) {
+                Button("保存离线副本", systemImage: "arrow.down.circle") {
+                    saving = true
+                    Task {
+                        defer { saving = false }
+                        do {
+                            let copy = try await api.offlineCopy(doc, in: library)
+                            try copy.save()
+                            result = "已保存 Markdown 副本，退出登录后仍可阅读。"
+                        } catch { result = error.localizedDescription }
                     }
-                }
+                }.disabled(saving)
+            }
         }
     }
 }
@@ -123,45 +123,41 @@ struct Reader: ReaderRepresentable {
 }
 
 struct OfflineView: View {
-    @Environment(\.dismiss) private var dismiss
     @State private var items: [SavedArticle] = []
     @State private var error: String?
     var body: some View {
-        NavigationStack {
-            List {
-                Text("仅保留手动保存的 Markdown 快照。离线副本不会同步更新，退出登录或撤销设备后仍保留在本机。")
-                    .font(.footnote).foregroundStyle(.secondary)
-                if let error { Text(error).foregroundStyle(.red) }
-                ForEach(items) { item in
-                    NavigationLink {
-                        ScrollView {
-                            VStack(alignment: .leading, spacing: 16) {
-                                Text(item.card).textSelection(.enabled)
-                                if let source = item.source {
-                                    Divider()
-                                    Text(source).textSelection(.enabled)
-                                }
-                            }.padding()
-                        }.navigationTitle(item.title)
-                    } label: {
-                        VStack(alignment: .leading) {
-                            Text(item.title)
-                            Text(item.host + " · " + item.date.formatted()).font(.caption)
-                        }
-                    }.swipeActions {
-                        Button("删除", role: .destructive) {
-                            do {
-                                try FileManager.default.removeItem(at: item.file)
-                                items.removeAll { $0.id == item.id }
-                            } catch { self.error = error.localizedDescription }
-                        }
+        List {
+            Text("仅保留手动保存的 Markdown 快照。离线副本不会同步更新，退出登录或撤销设备后仍保留在本机。")
+                .font(.footnote).foregroundStyle(.secondary)
+            if let error { Text(error).foregroundStyle(.red) }
+            ForEach(items) { item in
+                NavigationLink {
+                    ScrollView {
+                        VStack(alignment: .leading, spacing: 16) {
+                            Text(item.card).textSelection(.enabled)
+                            if let source = item.source {
+                                Divider()
+                                Text(source).textSelection(.enabled)
+                            }
+                        }.padding()
+                    }.navigationTitle(item.title)
+                } label: {
+                    VStack(alignment: .leading) {
+                        Text(item.title)
+                        Text(item.host + " · " + item.date.formatted()).font(.caption)
+                    }
+                }.swipeActions {
+                    Button("删除", role: .destructive) {
+                        do {
+                            try FileManager.default.removeItem(at: item.file)
+                            items.removeAll { $0.id == item.id }
+                        } catch { self.error = error.localizedDescription }
                     }
                 }
-            }.navigationTitle("离线阅读")
-                .toolbar { Button("完成") { dismiss() } }
-                .task {
-                    do { items = try SavedArticle.all() } catch { self.error = error.localizedDescription }
-                }
-        }
+            }
+        }.wikiSectionTitle("离线阅读")
+            .task {
+                do { items = try SavedArticle.all() } catch { self.error = error.localizedDescription }
+            }
     }
 }

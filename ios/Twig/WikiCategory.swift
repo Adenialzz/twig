@@ -21,10 +21,12 @@ struct WikiResults: View {
     var collection = ""
     var sort = "相关度"
     let open: (Article) -> Void
+    @State private var loaded: [String]?
     @State private var hits: [SearchResult.Hit]?
     @State private var error: String?
 
     var body: some View {
+        let request = [query, type, topic, collection]
         Group {
             if let error { Text(error).foregroundStyle(.red).padding() }
             else if let hits {
@@ -43,13 +45,16 @@ struct WikiResults: View {
                 }
             } else { ProgressView().padding() }
         }
-        .task(id: [query, type, topic, collection]) {
+        .task(id: request) {
+            guard loaded != request else { return }
+            loaded = nil
             hits = nil
             error = nil
             do {
                 try await Task.sleep(for: .milliseconds(280))
                 let results = try await api.search(query, type: type, topic: topic, collection: collection)
                 try Task.checkCancellation()
+                loaded = request
                 hits = results
             } catch { if !Task.isCancelled { self.error = error.localizedDescription } }
         }
@@ -72,7 +77,6 @@ struct WikiCategory: View {
     let library: Library
     let history: WikiHistory
     let title, type: String
-    @Environment(\.dismiss) private var dismiss
     @State private var topic = ""
     @State private var collection = ""
     @State private var resource = ""
@@ -88,67 +92,67 @@ struct WikiCategory: View {
             (collection.isEmpty || $0.collections?.contains(collection) == true) &&
             (resource.isEmpty || $0.resource_type == resource)
         }
-        NavigationStack {
-            ScrollView {
-                LazyVStack(spacing: 0) {
-                    HStack {
-                        Menu {
-                            Picker("主题", selection: $topic) {
-                                Text("全部主题").tag("")
-                                ForEach(library.topics) { Text($0.name).tag($0.slug) }
-                            }
-                            Picker("资料集", selection: $collection) {
-                                Text("全部资料集").tag("")
-                                ForEach(Set(docs.flatMap { $0.collections ?? [] }).sorted(), id: \.self) { Text($0).tag($0) }
-                            }
-                            if type == "external_resource" {
-                                Picker("类型", selection: $resource) {
-                                    Text("全部外部资料").tag("")
-                                    Text("研究论文").tag("paper")
-                                    Text("文章").tag("article")
-                                    Text("参考文档").tag("docs")
-                                    Text("产品介绍").tag("product")
-                                    Text("Git 仓库").tag("git_repo")
-                                }
-                            }
-                            Button("清除筛选") { topic = ""; collection = ""; resource = "" }
-                        } label: {
-                            Label(topic.isEmpty && collection.isEmpty && resource.isEmpty ? "筛选" : "已筛选", systemImage: "slider.horizontal.3")
-                        }.pickerStyle(.menu)
-                        Spacer()
-                        if term.isEmpty { Text("\(filtered.count) 篇").foregroundStyle(.secondary) }
-                        Spacer()
-                        Menu {
-                            Picker("排序", selection: $sort) {
-                                if !term.isEmpty { Text("相关度").tag("相关度") }
-                                ForEach(["最近更新", "最近收录", "标题排序"], id: \.self) { Text($0).tag($0) }
-                            }
-                        } label: { Label(sort, systemImage: "arrow.up.arrow.down") }
-                    }.font(.subheadline).frame(minHeight: 44)
-                    Divider()
-                    if term.isEmpty {
-                        if filtered.isEmpty { Text("没有匹配的资料").foregroundStyle(.secondary).padding() }
-                        ForEach(filtered.ordered(sort)) { doc in
-                            WikiRow(title: doc.title) { selected = doc } detail: {
-                                VStack(alignment: .leading, spacing: 6) {
-                                    if let summary = library.summaries[doc.id] { Text(summary).lineLimit(2) }
-                                    Text(doc.dateLabel).font(.caption)
-                                }
+        ScrollView {
+            LazyVStack(spacing: 0) {
+                HStack {
+                    Menu {
+                        Picker("主题", selection: $topic) {
+                            Text("全部主题").tag("")
+                            ForEach(library.topics) { Text($0.name).tag($0.slug) }
+                        }
+                        Picker("资料集", selection: $collection) {
+                            Text("全部资料集").tag("")
+                            ForEach(Set(docs.flatMap { $0.collections ?? [] }).sorted(), id: \.self) { Text($0).tag($0) }
+                        }
+                        if type == "external_resource" {
+                            Picker("类型", selection: $resource) {
+                                Text("全部外部资料").tag("")
+                                Text("研究论文").tag("paper")
+                                Text("文章").tag("article")
+                                Text("参考文档").tag("docs")
+                                Text("产品介绍").tag("product")
+                                Text("Git 仓库").tag("git_repo")
                             }
                         }
-                    } else {
-                        WikiResults(api: api, library: library, query: term, type: resource.isEmpty ? type : "resource:" + resource,
-                                    topic: topic, collection: collection, sort: sort) { selected = $0 }
+                        Button("清除筛选") { topic = ""; collection = ""; resource = "" }
+                    } label: {
+                        Label(topic.isEmpty && collection.isEmpty && resource.isEmpty ? "筛选" : "已筛选", systemImage: "slider.horizontal.3")
+                    }.pickerStyle(.menu)
+                    Spacer()
+                    if term.isEmpty { Text("\(filtered.count) 篇").foregroundStyle(.secondary) }
+                    Spacer()
+                    Menu {
+                        Picker("排序", selection: $sort) {
+                            if !term.isEmpty { Text("相关度").tag("相关度") }
+                            ForEach(["最近更新", "最近收录", "标题排序"], id: \.self) { Text($0).tag($0) }
+                        }
+                    } label: { Label(sort, systemImage: "arrow.up.arrow.down") }
+                }.font(.subheadline).frame(minHeight: 44)
+                Divider()
+                if term.isEmpty {
+                    if filtered.isEmpty { Text("没有匹配的资料").foregroundStyle(.secondary).padding() }
+                    ForEach(filtered.ordered(sort)) { doc in
+                        WikiRow(title: doc.title) { selected = doc } detail: {
+                            VStack(alignment: .leading, spacing: 6) {
+                                if let summary = library.summaries[doc.id] { Text(summary).lineLimit(2) }
+                                Text(doc.dateLabel).font(.caption)
+                            }
+                        }
                     }
-                }.padding(.horizontal, 18)
-            }
-            .navigationTitle(title)
-            .searchable(text: $query, prompt: "搜索资料")
-            .onChange(of: term.isEmpty) { _, empty in sort = empty ? "最近更新" : "相关度" }
-            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("完成") { dismiss() } } }
-            .sheet(item: $selected) { doc in
-                ReadingView(doc: doc, history: history, api: api, library: library, path: "doc/" + doc.id)
-            }
+                } else {
+                    WikiResults(api: api, library: library, query: term, type: resource.isEmpty ? type : "resource:" + resource,
+                                topic: topic, collection: collection, sort: sort) { selected = $0 }
+                }
+            }.padding(.horizontal, 18)
+        }
+        .wikiSectionTitle(title)
+        .safeAreaInset(edge: .top, spacing: 0) {
+            WikiSearchField(query: $query).padding(.horizontal, 18).padding(.vertical, 6).background(.background)
+        }
+        .scrollDismissesKeyboard(.interactively)
+        .onChange(of: term.isEmpty) { _, empty in sort = empty ? "最近更新" : "相关度" }
+        .navigationDestination(item: $selected) { doc in
+            ReadingView(doc: doc, history: history, api: api, library: library, path: "doc/" + doc.id)
         }
     }
 }
@@ -157,16 +161,12 @@ struct WikiPage: View {
     let api: TwigClient
     let title, path: String
     let history: WikiHistory?
-    @Environment(\.dismiss) private var dismiss
     var body: some View {
-        NavigationStack {
-            Reader(history: history, api: api, path: path)
-                .navigationTitle(title)
-                #if os(iOS)
-                .navigationBarTitleDisplayMode(.inline)
-                #endif
-                .toolbar { ToolbarItem(placement: .cancellationAction) { Button("完成") { dismiss() } } }
-        }
+        Reader(history: history, api: api, path: path)
+            .navigationTitle(title)
+            #if os(iOS)
+            .navigationBarTitleDisplayMode(.inline)
+            #endif
     }
 }
 

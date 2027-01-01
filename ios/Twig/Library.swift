@@ -8,7 +8,7 @@ struct Article: Decodable, Identifiable, Hashable {
 }
 
 struct Library: Decodable {
-    struct Topic: Decodable, Identifiable {
+    struct Topic: Decodable, Identifiable, Hashable {
         let slug, description: String
         var id: String { slug }
         var name: String { String(description.prefix { $0 != "：" && $0 != ":" }) }
