@@ -185,7 +185,7 @@ def main() -> int:
         for item in report["pending"]:
             print(f"- {names[item['status']]}：{item.get('doc_id', '')} {item.get('source', '')}")
             if "required_cards" in item:
-                print("  必查卡片：" + (", ".join(item["required_cards"]) or "缺失，请跑 lint"))
+                print("  必查卡片：" + (", ".join(item["required_cards"]) or "缺失，请跑 wiki-lint"))
                 print("  主题候选：" + ", ".join(item["topic_pages"]))
                 print("  关联候选：" + (", ".join(item["related_doc_ids"]) or "无"))
             if "current_commit" in item:

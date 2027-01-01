@@ -410,17 +410,17 @@ it('directs waiting users to the question form instead of a second message',asyn
   expect(screen.getByRole('button',{name:'停止任务'})).toBeTruthy();
 });
 it('includes a chosen skill in the send request',async()=>{
-  const skill={name:'ingest',description:'收录资料',path:'/skills/ingest/SKILL.md'};
+  const skill={name:'wiki-ingest',description:'收录资料',path:'/skills/wiki-ingest/SKILL.md'};
   const original=fetchMock.getMockImplementation() as (url:string,options?:RequestInit)=>Promise<Response>;
   fetchMock.mockImplementation((url:string,options?:RequestInit)=>url==='/api/agent/skills'
     ?Promise.resolve(json({skills:[skill],errors:[]})):original(url,options));
   render(<App/>);await screen.findByText(/^已连接/);
   const input=screen.getByRole('textbox',{name:'你想做什么？'});
   await userEvent.type(input,'/ing');
-  await userEvent.click(await screen.findByRole('option',{name:/ingest/}));
+  await userEvent.click(await screen.findByRole('option',{name:/wiki-ingest/}));
   await userEvent.click(screen.getByRole('button',{name:'发送'}));
   const call=fetchMock.mock.calls.find(call=>call[0]==='/api/agent/send')!;
-  expect(JSON.parse(call[1].body)).toEqual({text:'/ingest ',skills:[skill]});
+  expect(JSON.parse(call[1].body)).toEqual({text:'/wiki-ingest ',skills:[skill]});
   await act(async()=>sendResolve(json({thread_id:'new-thread'})));
 });
 it('sends selected model and Fast, and disables Fast for unsupported models',async()=>{

@@ -4,7 +4,7 @@
 
 这是一套由 Agent 维护、保存在本地目录的个人知识库。你提供自己的 Markdown 笔记、项目技术文档或感兴趣的外部链接，Agent 阅读并整理成知识卡片、主题脉络和文档关联；之后回答问题时，优先利用这些已经整理好的资料。
 
-日常使用由三个操作组成：**收录资料（ingest）、回答问题（query）、检查知识库（lint）**。阅读、归纳和证据核对由 Agent 完成，脚本负责结构检查、变化检测和回归辅助。当前流程手动触发，没有后台定时更新任务。
+日常使用由三个操作组成：**收录资料（wiki-ingest）、回答问题（wiki-query）、检查知识库（wiki-lint）**。阅读、归纳和证据核对由 Agent 完成，脚本负责结构检查、变化检测和回归辅助。当前流程手动触发，没有后台定时更新任务。
 
 ## 选择和迁移知识库
 
@@ -37,14 +37,14 @@ uv run python -m backend.storage copy ~/Documents/LibraryCopy
 | 收录自己的笔记 | 将 Markdown 放进 `source/notes/`，然后说“收录这篇笔记” | 阅读原文，建立卡片、索引和关联 |
 | 记录笔记 | 对话说“记一篇笔记”，或网页选择“记一篇笔记” | 保存自己的想法与总结，可暂不分类，支持搜索与关联 |
 | 收录专题文章 | 将 Markdown 放进 `source/articles/`，然后要求收录 | 校验 YAML 元信息，建立卡片、主题和关联 |
-| 撰写专题文章 | “把这条线写成一篇专题文章” | 查库后给出提纲与拟收录清单，确认后取材成文、配图并登记，见 [article](../.agents/skills/article/SKILL.md) |
+| 撰写专题文章 | “把这条线写成知识库专题文章” | 查库后给出提纲与拟收录清单，确认后取材成文、配图并登记，见 [wiki-article](../.agents/skills/wiki-article/SKILL.md) |
 | 收录项目或本地资料 | 将资料放进 `source/notes/` 或网页「记一篇笔记」，并归入对应资料集（`collections`） | 建立卡片、按资料集汇总并关联主题 |
 | 收录外部资料 | 点「＋」选「收录外部资料」，粘贴链接后点「收录」，或在 Wiki 会话中直接说“收录这篇”并附链接 | 抓取原文，整理外部资源卡片，记录来源与核验情况 |
 | 查资料或讨论 | “OPSD 和 GKD 有什么区别？” | 检索已有资料，按需深入原文，给出带来源的回答 |
 | 更新已有资料 | 修改笔记后说“检查变化并更新 wiki” | 找出变化，复核受影响的卡片、关联和主题 |
-| 检查知识库 | “跑一次 lint” | 检查结构，逐篇对照原文深度核验卡片、关联和主题叙事 |
+| 检查知识库 | “深度核验知识库” | 检查结构，逐篇对照原文深度核验卡片、关联和主题叙事 |
 
-未指定操作时，默认按 query 处理知识问题。Agent 的仓库约定见 [AGENTS.md](../AGENTS.md)，具体流程见 [ingest](../.agents/skills/ingest/SKILL.md)、[query](../.agents/skills/query/SKILL.md) 和 [lint](../.agents/skills/lint/SKILL.md)。
+仅在询问库内资料或其涵盖的知识主题时使用 wiki-query。讨论 twig 自身的实现或产品设计时，只有明确要求查阅库内资料才使用该技能。Agent 的仓库约定见 [AGENTS.md](../AGENTS.md)，具体流程见 [wiki-ingest](../.agents/skills/wiki-ingest/SKILL.md)、[wiki-query](../.agents/skills/wiki-query/SKILL.md) 和 [wiki-lint](../.agents/skills/wiki-lint/SKILL.md)。
 
 ## 资料怎么组织
 
@@ -68,7 +68,7 @@ uv run python -m backend.storage copy ~/Documents/LibraryCopy
 
 按内容主要用途分类，不按网站或发布渠道分类。外部文章没有合适的主题时，可以先填 `topics: []`，以后再归类；产品帮助页归 docs，产品能力介绍归 product。仓库整体归 git_repo，仓库内单篇文档仍可按内容单独收录。混合内容选主要类型，例如 Introducing advanced tool use 以技术机制和工程指导为主，归 article。
 
-分类以 `wiki/index.json` 为准，卡片元信息同步记录；本地笔记和项目文档不填写。目录仍使用 `source/external/<title>/`，分类调整无需迁移路径。快照和维护状态不复制该字段。lint 检查合法值、适用文档类型及卡片一致性。
+分类以 `wiki/index.json` 为准，卡片元信息同步记录；本地笔记和项目文档不填写。目录仍使用 `source/external/<title>/`，分类调整无需迁移路径。快照和维护状态不复制该字段。wiki-lint 检查合法值、适用文档类型及卡片一致性。
 
 ### 代码目录
 
@@ -197,7 +197,7 @@ Mac 的转发端口须能从手机访问。直接运行后端时使用 `--lan --
 
 DSH 和 Antigravity 每轮启动独立进程，用原生会话 ID 续聊。DSH 使用 `--permission-mode danger-full-access --approval-policy never`，Antigravity 使用 `--dangerously-skip-permissions`。两者均不提供网页审批表单，需要补充信息时可在下一轮回复。请只在可信环境中使用。
 
-直接描述问题、粘贴 URL 或说明收录、更新、核验任务，同一会话可以继续讨论并执行后续修改，不需要选择技能或另建对应类型的会话。Wiki 会话按本轮意图读取仓库的 query / ingest / lint 技能。
+直接描述问题、粘贴 URL 或说明收录、更新、核验任务，同一会话可以继续讨论并执行后续修改，不需要选择技能或另建对应类型的会话。Wiki 会话按本轮意图读取仓库的 wiki-query / wiki-ingest / wiki-lint 技能。
 
 资料和维护需求直接在对话中说明：粘贴外部 URL、提供知识库内资料路径或名称，或要求检查变化、核验和修复。页面不再提供资料上传、选择或维护操作面板。
 
@@ -339,7 +339,7 @@ flowchart LR
 
 收录过程中，Agent 判断资料属于哪些主题，与已有文档有什么承接或对比关系。若新资料改变了主题脉络，也会更新主题页。例如收录 OPSD 时，需要关联 GKD/MiniLLM 和 GRPO，并区分论文的方法描述与具体实验设置。
 
-完成后检查索引、卡片、主题引用和本地链接，按影响范围进行问答回归，再记录维护完成状态，并在 知识库的 `wiki/CHANGELOG.md` 中新增本次任务记录。日志仅按任务汇总 wiki 知识内容的新增、修改、删除和关联调整及原因，涉及文档保留 `doc_id` 和有效链接，格式修正可以汇总；后续随维护任务持续记录。纯 lint 或无内容改动的核验不记入日志；代码、工具和流程规范变更也不记录。根据 lint 修复知识内容时，记录实际变化及原因。如果知识库单独启用了 Git，可以查看逐行差异并回退；提交与推送按用户要求执行。
+完成后检查索引、卡片、主题引用和本地链接，按影响范围进行问答回归，再记录维护完成状态，并在 知识库的 `wiki/CHANGELOG.md` 中新增本次任务记录。日志仅按任务汇总 wiki 知识内容的新增、修改、删除和关联调整及原因，涉及文档保留 `doc_id` 和有效链接，格式修正可以汇总；后续随维护任务持续记录。纯 wiki-lint 或无内容改动的核验不记入日志；代码、工具和流程规范变更也不记录。根据 wiki-lint 修复知识内容时，记录实际变化及原因。如果知识库单独启用了 Git，可以查看逐行差异并回退；提交与推送按用户要求执行。
 
 ## 提问时怎么找答案
 
@@ -358,9 +358,9 @@ flowchart LR
 
 维护检查脚本比较本地笔记和专题文章当前的文件哈希与“上次完成整理的版本”，找出新增、修改、缺失或尚未建立基线的本地文档。**扫描过与已经整理好是两个不同状态。**
 
-1. 检查原文变化。新增本地文档走 ingest；已登记文档缺少基线时，先确认是否已完成整理，不能直接给当前文件批量盖章。
+1. 检查原文变化。新增本地文档走 wiki-ingest；已登记文档缺少基线时，先确认是否已完成整理，不能直接给当前文件批量盖章。
 2. 对变化文档读取差异和必要上下文，更新对应卡片。检查所属主题页和双向 `related_to` 候选；候选不等于必须重写。改名先核对旧记录，保持原 `doc_id`。
-3. 运行结构检查（`uv run python scripts/lint.py`），深度核验本次修改涉及的内容与本地链接，并按影响范围执行问答回归。脚本通过题目的必要/可选来源与变化文档及其直接关联文档的交集给出候选；日常 ingest 不默认补题；实际错误、需防复发的修复或重要检索流程变更再补题。更改公共 query 流程或大范围主题组织时跑完整题集。
+3. 运行结构检查（`uv run python scripts/lint.py`），深度核验本次修改涉及的内容与本地链接，并按影响范围执行问答回归。脚本通过题目的必要/可选来源与变化文档及其直接关联文档的交集给出候选；日常 wiki-ingest 不默认补题；实际错误、需防复发的修复或重要检索流程变更再补题。更改公共 wiki-query 流程或大范围主题组织时跑完整题集。
 4. 内容与验证完成后，重新核对原文仍等于本次处理的版本，才更新维护记录。若原文又变了，继续处理新差异，不能把没读过的新哈希当完成基线。
 
 第一版不保存旧原文副本。已有 Git 版本时可看差异；无可用旧版本则重读当前原文并对照卡片。删除只产生报告，脚本不会删除卡片、索引或基线。已从索引移除的维护记录会被标为孤立记录，由 Agent 核对后清理。
@@ -372,7 +372,7 @@ flowchart LR
 | 检查 | 能确认什么 | 不能替代什么 |
 |---|---|---|
 | 结构检查（`scripts/lint.py`） | ID、主题引用、文件齐备、卡片小节等结构规则 | Agent 对原文与知识内容的深度核验 |
-| 完整 lint | 全量逐篇对照原文，核验卡片、关联、分类和主题叙事，并报告证据与未核验项 | 原文本身的绝对正确性或外部信息始终最新的保证 |
+| 完整 wiki-lint | 全量逐篇对照原文，核验卡片、关联、分类和主题叙事，并报告证据与未核验项 | 原文本身的绝对正确性或外部信息始终最新的保证 |
 | 维护扫描 | 本地原文相对已整理版本是否变化 | 判断变化是否影响知识内容 |
 | 问答回归 | 是否找到正确资料、回答是否准确、证据是否支持结论 | 对全部知识和所有未来问题的保证 |
 | 脚本单元测试 | 维护脚本在测试场景下的行为 | Agent 实际阅读与回答的质量 |
@@ -408,7 +408,7 @@ uv run python scripts/eval_query.py summary /path/to/results.json
 uv run python -m unittest discover -s tests -v
 ```
 
-`get-doc` 原文模式显示版本、SHA256 和原始行号，默认最多输出 80 行，可用 `--limit` 调整；未显示完时给出续读位置，不截断或改写单行。它只读取本地资料，不核对远端 HEAD。完整 lint 按批核验并及时记录逐篇证据，运行目录为 `.agent-wiki/lint-runs/<run-id>/`（不提交），主代理汇总子代理结果、复核问题并维护导航；具体分工与记录格式见 lint skill。
+`get-doc` 原文模式显示版本、SHA256 和原始行号，默认最多输出 80 行，可用 `--limit` 调整；未显示完时给出续读位置，不截断或改写单行。它只读取本地资料，不核对远端 HEAD。完整 wiki-lint 按批核验并及时记录逐篇证据，运行目录为 `.agent-wiki/lint-runs/<run-id>/`（不提交），主代理汇总子代理结果、复核问题并维护导航；具体分工与记录格式见 wiki-lint skill。
 
 维护检查退出码：`0` 没有待维护项，`1` 有待维护项或 Git 远端检查失败，`2` 输入或状态文件错误。普通外部资源只列核验记录；加 `--check-remote` 后才会查询 Git 仓库默认分支 HEAD，比较已核验 commit，不自动更新状态。
 
@@ -435,7 +435,7 @@ status: draft
 
 以上字段必填；时间为含时区的 ISO 8601，update_time 不早于 create_time。`contributors` 记录参与构思、资料整理或修订的人，可另用 `author` 标注实际作者。`draft` 表示草稿，`final` 表示用户已确认定稿；收录或改名不自动将草稿定稿，定稿也不代表方案已实施或结论已验证。正文保留来源、推断和待验证建议的区别。
 
-原文的 title/topics 是 ingest 输入，同次收录同步到 `wiki/index.json`；运行时只读索引，lint 检查一致性，发现差异时按本次写作任务重新 ingest，不做隐式双向覆盖。doc_id 和 related_to 仅由索引管理；abstract、参与者、状态和更新时间留在原文，source_created_at 取 create_time。新增主题仍需建立 Topic 及叙事页。
+原文的 title/topics 是 wiki-ingest 输入，同次收录同步到 `wiki/index.json`；运行时只读索引，wiki-lint 检查一致性，发现差异时按本次写作任务重新 wiki-ingest，不做隐式双向覆盖。doc_id 和 related_to 仅由索引管理；abstract、参与者、状态和更新时间留在原文，source_created_at 取 create_time。新增主题仍需建立 Topic 及叙事页。
 
 Agent 按用户任务修改专题文章，更新 update_time，保留 create_time；内容与元信息一起参与哈希扫描。首次迁入的旧文若无精确创建时间，可按登记时间建立文章记录，并在正文说明旧文时间。完成卡片、关联和主题复核后再更新维护基线。移动或改名保留已有 doc_id 并修复相对链接，不改写历史评测记录。
 
@@ -450,7 +450,7 @@ source/external/<title>/
   snapshot.json       # 抓取状态、时间、实际 URL、版本及文件哈希
 ```
 
-英文快照可按 `.agents/skills/translate/SKILL.md` 生成 `translation.zh.md`。译文只是阅读辅助，`source.md` 仍是唯一原文；生成译文不推进 `updated_at`、`card_reviewed` 或维护核验，也不记入 CHANGELOG。`snapshot.json.files["translation.zh.md"]` 记录译文的 `sha256`、`bytes` 和 `translated_from`（翻译时 `source.md` 的哈希），二者不一致即译文过期。`git_repo` 的本地正文由 Agent 直接以中文撰写技术拆解，不保存拼贴源码快照也不触发翻译。
+英文快照可按 `.agents/skills/wiki-translate/SKILL.md` 生成 `translation.zh.md`。译文只是阅读辅助，`source.md` 仍是唯一原文；生成译文不推进 `updated_at`、`card_reviewed` 或维护核验，也不记入 CHANGELOG。`snapshot.json.files["translation.zh.md"]` 记录译文的 `sha256`、`bytes` 和 `translated_from`（翻译时 `source.md` 的哈希），二者不一致即译文过期。`git_repo` 的本地正文由 Agent 直接以中文撰写技术拆解，不保存拼贴源码快照也不触发翻译。
 
 外部原文统一转换为 Markdown，本地只保留 `source.md` 和 `snapshot.json`，不保留 PDF 或 HTML。转换后检查章节与正文完整性，将已知缺失记录在抓取说明中。快照只代表抓取时的内容；图片和其他外链资源未必离线可用，复杂公式、表格和版式可能存在转换损失。需要核对这些细节时，按记录的 URL 和版本回抓原文。提取文本不手工改写，更新时重新抓取。
 
@@ -490,7 +490,7 @@ uv run zhihu-html-to-markdown /tmp/zhihu-content.html --output /tmp/zhihu-source
 
 转换器保留代码缩进、表格和普通图片链接，解开知乎跳转链接，按 `https://www.zhihu.com/` 补全相对链接。公式从 URL 的 `tex` 参数提取，`eeimg=2`、含 `\tag` 或 LaTeX 换行符、独占段落的公式输出为独立公式，其余按行内公式处理。标准输出的 JSON 报告包含公式、独立公式、图片、代码块、表格和跳转链接计数。独立公式与 `eeimg=1` 标记冲突时，报告会给出警告。请复核公式、合并单元格、复杂图片和转换警告。
 
-转换器不访问网络、不下载图片，也不会生成 `snapshot.json` 或修改知识库。需要收录时，按 [ingest](../.agents/skills/ingest/SKILL.md) 流程核对正文和来源。
+转换器不访问网络、不下载图片，也不会生成 `snapshot.json` 或修改知识库。需要收录时，按 [wiki-ingest](../.agents/skills/wiki-ingest/SKILL.md) 流程核对正文和来源。
 
 ## 维护状态格式
 
@@ -503,7 +503,7 @@ uv run zhihu-html-to-markdown /tmp/zhihu-content.html --output /tmp/zhihu-source
 
 默认扫描不核对 Git 远端版本；`--check-remote` 显式启用远端检查，JSON 报告的 `check_remote` 标明是否启用。默认检查通过不表示远端版本已核验。
 
-本地哈希与 Git HEAD 比较只能发现版本变化，不能证明卡片语义正确，也不检测所有元数据或编辑指令的变化。主题分类、关系调整仍需人工考虑旧主题和旧关联；结构问题由 lint 检查。检查由用户触发，无定时任务；普通外部 URL 不按固定天数判定过期。查询涉及 Git 仓库现状时也先核对远端 HEAD，再按需复核相关内容。
+本地哈希与 Git HEAD 比较只能发现版本变化，不能证明卡片语义正确，也不检测所有元数据或编辑指令的变化。主题分类、关系调整仍需人工考虑旧主题和旧关联；结构问题由 wiki-lint 检查。检查由用户触发，无定时任务；普通外部 URL 不按固定天数判定过期。查询涉及 Git 仓库现状时也先核对远端 HEAD，再按需复核相关内容。
 
 ## 阅读笔记
 
@@ -515,7 +515,7 @@ uv run zhihu-html-to-markdown /tmp/zhihu-content.html --output /tmp/zhihu-source
 
 整页编辑会恢复正文区域的滚动位置，浮窗编辑会恢复浮窗内部的滚动位置。两种入口和各自的可视、源码模式分别记进度。
 
-沿用 `wiki/summaries/<doc_id>.md` 与 `/api/summary`，已有“我的总结”无需迁移。阅读笔记由用户维护，Agent 整理知识时不覆盖；阅读笔记正文独立保存，资料全文搜索仍使用原文和卡片，维护基线和日志仍由 ingest 管理，不开放静态文件访问。Agent 执行任务期间需等任务结束后保存。
+沿用 `wiki/summaries/<doc_id>.md` 与 `/api/summary`，已有“我的总结”无需迁移。阅读笔记由用户维护，Agent 整理知识时不覆盖；阅读笔记正文独立保存，资料全文搜索仍使用原文和卡片，维护基线和日志仍由 wiki-ingest 管理，不开放静态文件访问。Agent 执行任务期间需等任务结束后保存。
 
 ## 记录笔记
 
@@ -564,7 +564,7 @@ uv run python -m backend.notes --content '也许应当先记录问题，再寻�
 
 修改标题时同步原文一级标题、索引、卡片标题和元信息，重命名原文及卡片文件，更新本地 Markdown 引用，记录标题变更日志与更新时间；保留文档 ID、收录时间、主题、关联和按文档 ID 保存的批注。`backend/file_writes.py` 供新建和编辑共用，逐文件原子替换，写入失败时回滚。新建或编辑笔记时，正文开头与标题字段相同的重复一级标题会合并；正文自动保存时落盘，YAML 元信息保留。
 
-点击「完成」后打开原文并提示「原文已更新，卡片待整理」。正文摘要、主题与内容核验留待后续 ingest，保存不启动 Agent、不刷新维护基线。测试必须使用临时知识库。
+点击「完成」后打开原文并提示「原文已更新，卡片待整理」。正文摘要、主题与内容核验留待后续 wiki-ingest，保存不启动 Agent、不刷新维护基线。测试必须使用临时知识库。
 
 ### 个人随笔
 

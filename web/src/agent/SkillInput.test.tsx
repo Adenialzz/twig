@@ -4,7 +4,7 @@ import {cleanup,fireEvent,render,screen,waitFor} from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import {SkillInput} from './SkillInput';
 import type {Draft} from '../types';
-const skills=[{name:'ingest',description:'收录资料',path:'/skills/ingest/SKILL.md'},{name:'lint',description:'核验知识库',path:'/skills/lint/SKILL.md'}];
+const skills=[{name:'wiki-ingest',description:'收录资料',path:'/skills/wiki-ingest/SKILL.md'},{name:'wiki-lint',description:'核验知识库',path:'/skills/wiki-lint/SKILL.md'}];
 const json=(data:unknown)=>new Response(JSON.stringify(data));
 function Composer({send=()=>{}}:{send?:(draft:Draft)=>void}){
   const [draft,setDraft]=useState<Draft>({text:''});
@@ -21,46 +21,46 @@ it('loads on slash, filters, chooses via keyboard, and sends an explicit skill',
   const {fetch,send,input}=setup();
   expect(fetch).not.toHaveBeenCalled();
   await userEvent.type(input,'请用 /ing');
-  await screen.findByRole('option',{name:/ingest/});
-  expect(screen.queryByRole('option',{name:/lint/})).toBeNull();
+  await screen.findByRole('option',{name:/wiki-ingest/});
+  expect(screen.queryByRole('option',{name:/wiki-lint/})).toBeNull();
   await userEvent.keyboard('{Enter}');
-  expect(input.value).toBe('请用 /ingest ');
+  expect(input.value).toBe('请用 /wiki-ingest ');
   expect(send).not.toHaveBeenCalled();
   expect(screen.queryByRole('listbox')).toBeNull();
   await waitFor(()=>expect(input.selectionStart).toBe(input.value.length));
   await userEvent.type(input,'收录这个链接');
   await userEvent.keyboard('{Enter}');
-  expect(send).toHaveBeenCalledWith({text:'请用 /ingest 收录这个链接',skills:[skills[0]]});
+  expect(send).toHaveBeenCalledWith({text:'请用 /wiki-ingest 收录这个链接',skills:[skills[0]]});
 });
 it('supports arrows, Tab and Escape without consuming IME Enter',async()=>{
   const {input}=setup();
-  await userEvent.type(input,'/');await screen.findByRole('option',{name:/ingest/});
+  await userEvent.type(input,'/');await screen.findByRole('option',{name:/wiki-ingest/});
   fireEvent.keyDown(input,{key:'Enter',isComposing:true});expect(input.value).toBe('/');
-  await userEvent.keyboard('{ArrowDown}{Tab}');expect(input.value).toBe('/lint ');
+  await userEvent.keyboard('{ArrowDown}{Tab}');expect(input.value).toBe('/wiki-lint ');
   await waitFor(()=>expect(input.selectionStart).toBe(input.value.length));
-  await userEvent.type(input,'/');await screen.findByRole('option',{name:/ingest/});
+  await userEvent.type(input,'/');await screen.findByRole('option',{name:/wiki-ingest/});
   await userEvent.keyboard('{Escape}');expect(screen.queryByRole('listbox')).toBeNull();
 });
 it('supports mouse selection in the middle of text and preserves the suffix',async()=>{
   const {input}=setup();
   await userEvent.type(input,'前文 /in 后文');
   input.setSelectionRange(6,6);fireEvent.select(input);
-  await userEvent.click(await screen.findByRole('option',{name:/ingest/}));
-  expect(input.value).toBe('前文 /ingest  后文');
+  await userEvent.click(await screen.findByRole('option',{name:/wiki-ingest/}));
+  expect(input.value).toBe('前文 /wiki-ingest  后文');
 });
 it('shows skill fetch failures and allows retry without sending',async()=>{
   const {fetch,input,send}=setup();
   fetch.mockRejectedValueOnce(new Error('连接失败'));
   await userEvent.type(input,'/');await screen.findByRole('alert');
   await userEvent.click(screen.getByRole('button',{name:'重试'}));
-  await screen.findByRole('option',{name:/ingest/});
+  await screen.findByRole('option',{name:/wiki-ingest/});
   expect(send).not.toHaveBeenCalled();
 });
 it('searches Chinese descriptions and handles no results',async()=>{
   const {input}=setup();
   await userEvent.type(input,'/核验');
-  await screen.findByRole('option',{name:/lint/});
-  expect(screen.queryByRole('option',{name:/ingest/})).toBeNull();
+  await screen.findByRole('option',{name:/wiki-lint/});
+  expect(screen.queryByRole('option',{name:/wiki-ingest/})).toBeNull();
   await userEvent.type(input,'不存在');
   expect(screen.getByRole('status').textContent).toBe('没有匹配的技能');
 });
@@ -81,7 +81,7 @@ it('sends on Enter, adds a newline on Shift+Enter, and does not send during IME 
 it('Shift+Enter does not select a skill from the open menu',async()=>{
   const {input,send}=setup();
   await userEvent.type(input,'/ing');
-  await screen.findByRole('option',{name:/ingest/});
+  await screen.findByRole('option',{name:/wiki-ingest/});
   await userEvent.keyboard('{Shift>}{Enter}{/Shift}');
   expect(input.value).toBe('/ing\n');
   expect(send).not.toHaveBeenCalled();
@@ -107,13 +107,13 @@ it('lists pathless ACP skills and commands for the selected project',async()=>{
 
 it('keeps dollar signs, URLs and filesystem paths out of slash completion',async()=>{
   const {input,fetch}=setup();
-  await userEvent.type(input,'$ingest https://example.org/ingest a/b ');
+  await userEvent.type(input,'$wiki-ingest https://example.org/wiki-ingest a/b ');
   expect(fetch).not.toHaveBeenCalled();
   await userEvent.type(input,'/tmp/file');
   expect(screen.queryByRole('listbox')).toBeNull();
   await userEvent.keyboard('{Shift>}{Enter}{/Shift}');
   await userEvent.type(input,'/ing');
-  expect(await screen.findByRole('option',{name:/\/ingest/})).toBeTruthy();
+  expect(await screen.findByRole('option',{name:/\/wiki-ingest/})).toBeTruthy();
 });
 it('selects a multi-word file reference without sending the query',async()=>{
   Element.prototype.scrollIntoView=vi.fn();

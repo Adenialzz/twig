@@ -1,11 +1,11 @@
 ---
-name: query
-description: 基于 agent-kb wiki 回答用户关于笔记内容的问题——先读导航，再检索索引、读卡片，按需读原文/topic 叙事。用户就 wiki 内话题提问或要求对比/讨论时使用；也是本 agent 的默认交互模式。
+name: wiki-query
+description: 仅在用户询问知识库中的笔记、资料或所涵盖的知识主题，或要求基于库内资料解释、比较、讨论时使用。讨论 twig 自身的代码、架构、产品设计、技能配置或开发维护时不触发，除非用户明确要求查阅库内资料。
 ---
 
-# Query
+# Wiki Query
 
-基于 wiki 回答用户问题。数据布局见 `.agents/skills/ingest/SKILL.md` / `schema.py`。
+基于 wiki 回答用户问题。数据布局见 `.agents/skills/wiki-ingest/SKILL.md` / `schema.py`。
 
 ## 检索流程
 
@@ -15,7 +15,7 @@ description: 基于 agent-kb wiki 回答用户关于笔记内容的问题——�
 4. **按需读原文**：
    - `doc_type` 为 `user_note` / `project_doc` / `article`：读 `Document.source` 指向的本地原文。
    - `doc_type == "external_resource"`：卡片不足时，先按标题（沿用卡片的路径特殊字符替换规则）定位 `source/external/<title>/`，检查 `snapshot.json` 中的 `doc_id` 并读取可用的 `source.md`；同名目录可带来源后缀，必要时遍历 `snapshot.json` 按 ID 查找，公式图表若在转换中缺失或有疑问，按快照记录的 URL 和版本回抓核对。快照缺失、不完整或问题要求最新情况时回抓 `Document.source`（URL）。卡片的"未涉及 / 何时需回抓"标明需深入原文的细节，不表示已有快照时仍必须联网。
-   - `resource_type == "git_repo"`：先读卡片中的定位、架构骨架与核心要点；需要实现细节时先读本地详尽拆解正文 `source/external/<title>/source.md`（若存在，核对 `snapshot.json` 的 `doc_id` 与 commit 版本）及带 commit 的源码直链。回答涉及仓库最新现状、未覆盖模块或需核实具体实现细节前，运行 `git ls-remote --symref <仓库 URL> HEAD`，将 HEAD 与 `wiki/maintenance.json` 的 `last_verified_commit` 比较；HEAD 改变或问题超出本地卡片与正文范围时直接查对应 commit / 最新源码文件，先复核所引用的结论；需要持续维护或追加新技术点时按 ingest 流程更新正文、卡片及核验 commit。远端不可达时仅按已核验 commit 回答，并明确版本与未能检查最新状态；没有核验 commit 时不能把卡片或正文当成当前仓库事实。不要为一次查询未经复核就更新核验状态。
+   - `resource_type == "git_repo"`：先读卡片中的定位、架构骨架与核心要点；需要实现细节时先读本地详尽拆解正文 `source/external/<title>/source.md`（若存在，核对 `snapshot.json` 的 `doc_id` 与 commit 版本）及带 commit 的源码直链。回答涉及仓库最新现状、未覆盖模块或需核实具体实现细节前，运行 `git ls-remote --symref <仓库 URL> HEAD`，将 HEAD 与 `wiki/maintenance.json` 的 `last_verified_commit` 比较；HEAD 改变或问题超出本地卡片与正文范围时直接查对应 commit / 最新源码文件，先复核所引用的结论；需要持续维护或追加新技术点时按 wiki-ingest 流程更新正文、卡片及核验 commit。远端不可达时仅按已核验 commit 回答，并明确版本与未能检查最新状态；没有核验 commit 时不能把卡片或正文当成当前仓库事实。不要为一次查询未经复核就更新核验状态。
 5. **必要时联网搜索**：仅当本地 wiki 明显覆盖不到且没有相关 external_resource 时才启用。
 
 ## 回答时的引用规则
@@ -30,7 +30,7 @@ description: 基于 agent-kb wiki 回答用户关于笔记内容的问题——�
 ## 讨论风格
 
 - 用户通常希望先看"整体地图"再看细节。回答复杂问题时先引 topic 脉络，再点到具体 doc。
-- 与用户讨论前**必须**先自行查找 wiki 中的相关信息；
+- 讨论库内知识前先查找 wiki 中的相关信息；
 - 回复的最后**必须**标注你参考的文档或外部资源 URL，或者你进行联网搜索所参考的 URL
 - 注意，无论是本地笔记、项目文档还是外部资源，都**不能**确保内容是一定合理、准确、全面的；你需要批判性地理解和参考这些资料，有必要是可以自行联网搜索来交叉验证；
 - 如果用户问的是"X 和 Y 的区别"这类对比题，优先从 topic 页的"核心脉络"切入，再引两篇笔记对照。

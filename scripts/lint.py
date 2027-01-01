@@ -1,7 +1,7 @@
 """twig 知识库 硬规则 lint。运行：uv run python scripts/lint.py
 
 覆盖 schema FK、文件系统对齐、卡片小节结构等机械可判的检查。
-语义级检查（卡片是否写得好、相关性是否合理、脉络是否最新）不在此脚本里，由 lint skill 主导。
+语义级检查（卡片是否写得好、相关性是否合理、脉络是否最新）不在此脚本里，由 wiki-lint skill 主导。
 """
 from __future__ import annotations
 
@@ -91,7 +91,7 @@ def check_article(path: Path, doc: dict, report: Report) -> None:
             report.error("article-field", f"{doc['doc_id']} {field} 必须是非空字符串列表")
     for field in ("title", "topics"):
         if metadata.get(field) != doc.get(field):
-            report.error("article-index-mismatch", f"{doc['doc_id']} {field} 与索引不一致，请重新 ingest")
+            report.error("article-index-mismatch", f"{doc['doc_id']} {field} 与索引不一致，请重新收录")
     if metadata.get("status") not in ("draft", "final"):
         report.error("article-status", f"{doc['doc_id']} status 必须是 draft 或 final")
     times = {}

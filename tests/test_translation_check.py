@@ -6,7 +6,7 @@ import unittest
 from pathlib import Path
 
 CHECK = runpy.run_path(str(Path(__file__).resolve().parents[1] /
-                         '.agents/skills/translate/scripts/check.py'))
+                         '.agents/skills/wiki-translate/scripts/check.py'))
 parse = CHECK['parse']
 check = CHECK['check']
 

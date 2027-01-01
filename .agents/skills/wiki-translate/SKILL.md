@@ -1,13 +1,13 @@
 ---
-name: translate
-description: 把 source/external 下的英文外部正文快照翻译为中文译文 translation.zh.md，并做结构对照与登记。用户要求翻译外部资料、补齐或更新译文、批量翻译英文快照时使用。
+name: wiki-translate
+description: 用于生成、补齐或更新知识库英文资料的中文译文，并检查和登记外部快照译文。随 wiki-ingest 按收录流程执行。临时翻译、界面本地化和翻译功能开发不触发。
 ---
 
 # 技术文档翻译
 
 把外部快照 `source/external/<title>/source.md` 翻译成中文，写到同目录的 `translation.zh.md`。译文是阅读辅助，`source.md` 仍是唯一原文：卡片、核验、引用与查询以原文为准；翻译不改写 `source.md`，不推进 `updated_at`、`card_reviewed` 或 `maintenance.json`，也不记入 `wiki/CHANGELOG.md`。
 
-英文资料默认随 ingest 翻译，包括 `docs` 参考文档中的自然语言正文；代码、命令等仍按下方规则原样保留。`git_repo` 的本地正文由 Agent 直接以中文撰写技术拆解，不保存英文拼贴源码快照，不触发翻译。翻译范围以本次收录的正文为准，不自动扩展到未保存的页面或仓库文件。当前 `--pending` 仍过滤 `docs` / `git_repo`，不能据此跳过本次收录的英文 `docs` 资料，应显式指定对应快照目录检查和登记。本地英文资料同样保留原文、另存译文，不套用外部快照的 `snapshot.json` 登记方式。
+英文资料默认随 wiki-ingest 翻译，包括 `docs` 参考文档中的自然语言正文；代码、命令等仍按下方规则原样保留。`git_repo` 的本地正文由 Agent 直接以中文撰写技术拆解，不保存英文拼贴源码快照，不触发翻译。翻译范围以本次收录的正文为准，不自动扩展到未保存的页面或仓库文件。当前 `--pending` 仍过滤 `docs` / `git_repo`，不能据此跳过本次收录的英文 `docs` 资料，应显式指定对应快照目录检查和登记。本地英文资料同样保留原文、另存译文，不套用外部快照的 `snapshot.json` 登记方式。
 
 ## 翻译规则
 
@@ -35,17 +35,17 @@ description: 把 source/external 下的英文外部正文快照翻译为中文�
 3. 运行检查：
 
    ```bash
-   uv run python .agents/skills/translate/scripts/check.py "source/external/<title>"
+   uv run python .agents/skills/wiki-translate/scripts/check.py "source/external/<title>"
    ```
 
    `errors` 必须清零：标题序列、代码块、公式、链接、嵌套引文 `[[...]]` 括号配对、图片和表格行要与原文一致，正文长度不能明显过短。`warnings` 中的疑似未翻译段落、禁用术语（如“在策略／离策略”及明显无上下文机翻词）和中文句末残留英文句号需逐条核实并清理；确属本应保留英文的人名列表、参考文献等可忽略。
 
-   此脚本检查公式与原文一致，不检查 KaTeX 能否渲染。含公式的资料在登记前还须按 [行文规范的公式与渲染检查](../../AGENT行文规范.md#公式与渲染检查) 核验完整原文和译文。遇到原文排版宏不兼容，按 ingest 流程修复快照并同步译文，不单独改译文公式；修复后重新运行本检查。
+   此脚本检查公式与原文一致，不检查 KaTeX 能否渲染。含公式的资料在登记前还须按 [行文规范的公式与渲染检查](../../AGENT行文规范.md#公式与渲染检查) 核验完整原文和译文。遇到原文排版宏不兼容，按 wiki-ingest 流程修复快照并同步译文，不单独改译文公式；修复后重新运行本检查。
 
 4. 主 agent 收回译文后，除上述脚本检查外，还须**人工抽查译文内容**（至少抽读图注／表注、Related Work 与附录各一段，核对是否符合术语表、有无拼贴断层或漏译），确认无误后再登记：
 
    ```bash
-   uv run python .agents/skills/translate/scripts/check.py --register "source/external/<title>"
+   uv run python .agents/skills/wiki-translate/scripts/check.py --register "source/external/<title>"
    ```
 
    登记在 `snapshot.json` 的 `files` 中写入 `translation.zh.md` 的 `sha256`、`bytes`，以及翻译所依据的 `source.md` 哈希 `translated_from`。不要手工计算或编辑这些字段。
@@ -55,15 +55,15 @@ description: 把 source/external 下的英文外部正文快照翻译为中文�
 `source.md` 重新抓取后，`translated_from` 与当前哈希不一致，译文即过期。重抓工具可能重写 `snapshot.json`、丢失译文登记，此时也视为待重译。过期译文需完整重译或对照原文差异修订，再检查并登记；不要只刷新哈希。
 
 ```bash
-uv run python .agents/skills/translate/scripts/check.py --pending   # 列出缺失或过期的英文快照
-uv run python .agents/skills/translate/scripts/check.py --all       # 检查全部已有译文
+uv run python .agents/skills/wiki-translate/scripts/check.py --pending   # 列出缺失或过期的英文快照
+uv run python .agents/skills/wiki-translate/scripts/check.py --all       # 检查全部已有译文
 ```
 
 ## 专职 Subagent 与批量翻译
 
-**所有需要翻译的英文资料（无论篇幅大小，包括随 ingest 触发的翻译与独立补译）一律启动专职的翻译 subagent 完成**，不再由负责 `ingest`（抓取、写卡片、修公式、配图等）的 subagent 兼任，避免任务过载导致翻译走捷径。
+**所有需要翻译的英文资料（无论篇幅大小，包括随 wiki-ingest 触发的翻译与独立补译）一律启动专职的翻译 subagent 完成**，不再由负责 `wiki-ingest`（抓取、写卡片、修公式、配图等）的 subagent 兼任，避免任务过载导致翻译走捷径。
 
-- 独立的批量补译任务先用 `--pending` 及索引确定范围和总体积；用户已指定范围时直接执行，范围不明时先确认。随 ingest 翻译以本次收录清单为准，不另行请求翻译许可，也不把全库历史待译项加入任务。
-- 每篇使用独立专职翻译 subagent，默认同时最多 5 个，平台额度更低时分波处理。随 ingest 时，待本篇 `source.md`（或本地英文原文）定稿后再派发专职翻译 subagent。
+- 独立的批量补译任务先用 `--pending` 及索引确定范围和总体积；用户已指定范围时直接执行，范围不明时先确认。随 wiki-ingest 翻译以本次收录清单为准，不另行请求翻译许可，也不把全库历史待译项加入任务。
+- 每篇使用独立专职翻译 subagent，默认同时最多 5 个，平台额度更低时分波处理。随 wiki-ingest 时，待本篇 `source.md`（或本地英文原文）定稿后再派发专职翻译 subagent。
 - 主 agent 派发翻译 subagent 时，必须在任务指令中显式说明：读取并遵循本技能与 [Glossary](glossary.md)，核心英文术语默认保留英文、禁用“在策略／离策略”、严禁调用外部机翻脚本、图注／表注／Related Work／附录与正文同等精译；专职翻译 subagent 只写该目录的 `translation.zh.md`，不执行 `--register`。
 - 主 agent 每波收回后逐篇运行结构检查、公式渲染检查与内容抽查（重点抽查图注／表注、Related Work 与附录），通过的统一登记；未通过的交回修补或重译。术语变更由主 agent 汇总。最后汇报完成、失败和跳过的篇目。

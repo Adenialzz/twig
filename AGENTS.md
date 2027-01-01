@@ -2,7 +2,7 @@
 
 本仓库维护 twig 程序。用户提供自己的笔记、博客的 Markdown 源码，以及自己感兴趣的网络上的其他资源。Agent 一次编译并持续维护 wiki，便于快速索引、链接相关知识。在用户需要时，agent 主要基于预编译的 wiki 回答用户的问题，与用户进行讨论。
 
-## 先定位知识库
+## 涉及知识库资料时先定位知识库
 
 在程序目录运行 `uv run python -m backend.storage path` 获取当前知识库。Web、桌面和命令行共用这个目录，默认是 `~/.twig/wiki`。本文和各技能里的 `source/`、`wiki/`、`journal/`、`evals/` 和会话目录均相对于知识库。读取和编辑请使用该目录下的路径。程序、文档、技能和命令则相对于本仓库。不要在本仓库创建个人资料或把任何知识库加入程序 Git。测试一律使用临时知识库。资料维护与程序提交分开进行。工作台只对当轮的文件哈希差异进行结构检查，不依赖 Git。
 
@@ -50,11 +50,11 @@ wiki/
 
 专题文章以 `article` 收录，位于 `source/articles/`（可递归）。每篇必填 YAML front matter：`title`、`topics`（slug 列表）、`abstract`、`create_time`、`update_time`（含时区 ISO 8601）、`contributors`（非空列表）、`status`（`draft` / `final`）。Agent 按用户写作任务维护；draft 表示草稿，final 表示用户确认定稿。未经用户确认不将草稿标为 final，定稿不等于方案已实施或事实已验证。文档正文修订时更新 update_time，create_time 保持不变；首次迁入文章目录时可用登记时间并注明此前创建时间的精度。
 
-`doc_id`、`related_to` 仍由索引管理；文章原文的 title/topics 是 ingest 输入，收录时同步到索引，浏览和检索继续以索引为准。两者不一致时 lint 报错，不能自动选择某一方覆盖另一方。摘要、参与者、状态与更新时间保留在原文，卡片说明文章结论、建议与待验证项；创建时间映射为 source_created_at。本地哈希扫描和完成基线覆盖 article。contributors 记录参与构思、整理和修订的人，author 可标明实际作者。格式与示例见 [专题文章](docs/reference.md#专题文章)。本地 article 与外部资源的 resource_type: article 独立；筛选前者用 article，后者用 resource:article，其他外部子类型也使用 resource: 前缀。
+`doc_id`、`related_to` 仍由索引管理；文章原文的 title/topics 是 wiki-ingest 输入，收录时同步到索引，浏览和检索继续以索引为准。两者不一致时 wiki-lint 报错，不能自动选择某一方覆盖另一方。摘要、参与者、状态与更新时间保留在原文，卡片说明文章结论、建议与待验证项；创建时间映射为 source_created_at。本地哈希扫描和完成基线覆盖 article。contributors 记录参与构思、整理和修订的人，author 可标明实际作者。格式与示例见 [专题文章](docs/reference.md#专题文章)。本地 article 与外部资源的 resource_type: article 独立；筛选前者用 article，后者用 resource:article，其他外部子类型也使用 resource: 前缀。
 
 笔记统一以 `user_note` 收录到 `source/notes/`，只保存用户自己写的想法、理解和总结；他人内容由用户自行总结成笔记，不直接以摘录收录为笔记。长短不分类型，允许 `topics: []`，不要求为随手记录扩写内容或创建主题。最小卡片保留 type/topics/source 与 TL;DR，由 Agent 提炼主要观点；内容复杂时再补覆盖范围、术语与关联，不将设想写成已证实结论。阅读默认打开卡片，标题、主题和关联以索引为准，原文参与本地维护扫描。
 
-网页「记一篇笔记」经 `/api/notes` 直接登记原文、卡片、索引、维护基线和日志（支持同时选择或新建多个资料集），复用本机请求校验与 Agent 操作锁；Agent 运行期间拒绝网页保存，避免同时写索引。`backend/notes.py` 提供共用创建函数和命令行入口，新建文件为 `source/notes/<标题>-<doc_id>.md`，YAML 记录含时区的 `create_time`，已有笔记无需补齐元信息或重命名。网页不依赖模型；对话按 ingest 流程调用该入口后按需整理主题、关联。基线表示卡片忠实保存输入，不表示观点已经事实核验。测试必须使用临时知识库。
+网页「记一篇笔记」经 `/api/notes` 直接登记原文、卡片、索引、维护基线和日志（支持同时选择或新建多个资料集），复用本机请求校验与 Agent 操作锁；Agent 运行期间拒绝网页保存，避免同时写索引。`backend/notes.py` 提供共用创建函数和命令行入口，新建文件为 `source/notes/<标题>-<doc_id>.md`，YAML 记录含时区的 `create_time`，已有笔记无需补齐元信息或重命名。网页不依赖模型；对话按 wiki-ingest 流程调用该入口后按需整理主题、关联。基线表示卡片忠实保存输入，不表示观点已经事实核验。测试必须使用临时知识库。
 
 ## 编辑规范
 
@@ -62,17 +62,17 @@ wiki/
 
 Agent 撰写或修订文档前，阅读并遵循 [AGENT 行文规范](.agents/AGENT行文规范.md)。引用格式与行文要求统一在该文档维护。
 
-英文外部快照可附中文译文 `source/external/<title>/translation.zh.md`，规则与检查脚本见 `.agents/skills/translate/SKILL.md`。译文只作阅读辅助，`source.md` 仍是唯一原文；翻译不推进内容更新时间与核验状态，不记入 CHANGELOG。
+英文外部快照可附中文译文 `source/external/<title>/translation.zh.md`，规则与检查脚本见 `.agents/skills/wiki-translate/SKILL.md`。译文只作阅读辅助，`source.md` 仍是唯一原文；翻译不推进内容更新时间与核验状态，不记入 CHANGELOG。
 
-## 三个操作
+## Wiki 技能
 
-- `query`：基于已有 wiki 回答用户问题。详见 `.agents/skills/query/SKILL.md`。
-- `ingest`：把新增笔记 / 专题文章 / 项目文档 / 外部资源登记到 wiki。详见 `.agents/skills/ingest/SKILL.md`。
-- `lint`：结构检查加全量深度核验，逐篇对照原文复核卡片、关联与主题叙事；单独运行脚本只算结构检查。详见 `.agents/skills/lint/SKILL.md`。
+- `wiki-query`：仅用于询问库内资料或其涵盖的知识主题。详见 `.agents/skills/wiki-query/SKILL.md`。
+- `wiki-ingest`：把新增笔记 / 专题文章 / 项目文档 / 外部资源登记到 wiki。详见 `.agents/skills/wiki-ingest/SKILL.md`。
+- `wiki-lint`：结构检查加全量深度核验，逐篇对照原文复核卡片、关联与主题叙事；单独运行脚本只算结构检查。详见 `.agents/skills/wiki-lint/SKILL.md`。
 
-如果用户没有显示指定，默认是 `query`
+按本轮意图选择 Wiki 技能，仅用于知识库内容的查询、收录、维护、核验、写作和翻译。讨论 twig 的代码、架构、产品设计、技能实现或开发维护时，默认依据源码和项目文档回答。仅提及技能名、知识库概念、路径或 URL 不触发操作。只有用户明确要求对库内内容执行相应操作时，才在项目讨论中使用对应技能。
 
-撰写或修订专题文章时使用 `.agents/skills/article/SKILL.md`：先查库并给出提纲与拟收录清单，用户确认后回到原文取材、成文、配图，再按 ingest 流程登记。
+为知识库撰写或修订专题文章时使用 `.agents/skills/wiki-article/SKILL.md`：先查库并给出提纲与拟收录清单，用户确认后回到原文取材、成文、配图，再按 wiki-ingest 流程登记。
 
 ## Web 阅读器、知识关系图与 Agent 工作台
 
@@ -88,7 +88,7 @@ Web 后端集中在 `backend/`：`server.py` 负责 HTTP 服务，`agent.py` 负
 
 Web 与桌面端共用 `backend/agent.py` 的 `AgentService`。`backend/workbench/` 分别处理 Codex 通信（rpc）、会话与历史存储（sessions）、待发队列（queue）、项目和模型目录（catalogs）、消息合并（transcript）、知识库检查（checks）和状态推送（events、stream）。状态变更在服务的 condition 锁内推进版本并通知订阅者，网络写入在锁外完成。只有已有消息的连续文本追加可以发增量，其他变化使用快照。保留 `/api/agent/state` 的长轮询和既有写接口，`/api/agent/events` 复用相同的访问校验。前端 `web/src/agent/agentStream.ts` 负责订阅、校验版本和回退。
 
-工作台页面在 `web/src/agent/` / `web/src/agent/agent.css`。Codex 通过本机 `codex app-server --stdio` 接入，`backend/runtimes.py` 适配 DSH headless JSON 与 Antigravity ACP。后两者每轮启动独立子进程，按 native_id 恢复原生会话。DSH 设置 danger-full-access / never，agy 设置 --dangerously-skip-permissions。新会话由浏览器记住上次选择，已有会话绑定 runtime，旧记录默认 codex。服务启动时读取 `.agent-wiki/workspaces.json`（项目名到绝对路径），内置 Wiki 指向当前知识库。通过 `/api/agent/projects` 浏览服务器目录、添加、创建和移除项目，使用写请求校验和原子写入，通知所有页面刷新。移除只改配置，保留目录及会话。新会话绑定项目名和解析后的路径，旧会话默认 Wiki。续聊校验原绑定，目录失效或变化时拒绝发送。技能按项目目录发现，仅 Wiki 会话附加资料和专属指令；桌面端从 Wiki 左侧栏进入工作台（`/agent`），从工作台左上角返回 Wiki，窄屏在顶部切换。两边独立导航并记住各自的路由，工作台统一会话入口，不按技能或会话类型分流；同一会话按本轮意图读取 query / ingest / lint 技能。按用户要求统一使用 YOLO：新建和恢复会话设为 danger-full-access / never，每轮显式设置 dangerFullAccess / never；关闭 Codex 内层沙箱与命令/文件权限审批，适配当前容器的 bwrap 限制。工作目录不限制文件权限，执行可访问容器内当前用户可访问的文件；用户补充问题仍沿用现有交互。普通问答和核验只读由指令约束，仅用户明确要求收录、修改或修复时写入。旧会话续聊采用统一规则。资料路径、URL 与维护需求直接通过对话提供，不设置资料或维护操作面板。消息开头或空白后的 `/` 触发技能菜单，`$` 作为普通文本。Codex 通过 `skills/list` 获取可用技能并补全；发送时按正文中的标记附加 skill input，后端核对启用状态和路径，不接受任意技能路径。DSH 从 ctx.skills.snapshot({cwd}) 读取允许用户调用的技能，agy 通过 ACP available_commands_update 读取原生技能与命令（通知可能早于 session/new 响应）。按运行时和项目目录缓存完整结果 60 秒。发送时校验菜单项，原样传递 /名称，不额外扫描目录或注入技能文件路径。agy 的 Wiki 指令走 ACP systemPrompt.append。DSH 用 backend/dsh_models.mjs 临时替代 headless-runner 查询模型与推理档位，按会话保存选择，每轮通过临时 --patch 覆盖 agent-default-model，未选择时沿用本机配置。agy 通过 agy models 查询选项。三个运行时的模型目录按 runtime 缓存在 AgentService 内存中，合并并发查询。首次成功后每 24 小时后台刷新，手动刷新走 POST /api/agent/models/refresh，失败保留旧值，服务关闭时取消定时器。新会话默认使用 Codex 的 `gpt-6-luna`（Low）、DSH 的 DeepSeek-V4.1-Flash（High）或 Antigravity 的 Gemini 4 Hydrogen（High）。已有会话保留所选模型，不改本机全局模型配置。模型和 Fast 控件通过 `model/list` 获取选项和能力，按轮传入 model / serviceTier，不改全局配置；会话索引保存最近使用的模型、推理强度和服务档位。Wiki 会话每轮结束后比较 source / wiki 文件内容哈希，发生变化才执行结构检查和刷新阅读索引；已有未提交内容不等于本轮改动。复用现有技能，不另写一套知识维护规则。不同会话可并行，每个会话同时只运行一轮。按会话隔离停止、状态和内容检查基线。页面离开时关闭 SSE 或取消长轮询，不中断 Agent。正确处理流式消息、审批与完成事件；完成事件可能只含部分 items，不能用它覆盖前面的提问与工具记录。工作台消息支持混排 `openui` / `openui-lang` 代码块，由 `web/src/agent/openuiBlocks.ts` 拆分并按需懒加载 `web/src/agent/openui.tsx`（`@openuidev/react-lang` 轻量组件库）流式渲染，追问按钮回填输入框供用户确认；对应调用规范维护在 `.agents/skills/openui/SKILL.md`。
+工作台页面在 `web/src/agent/` / `web/src/agent/agent.css`。Codex 通过本机 `codex app-server --stdio` 接入，`backend/runtimes.py` 适配 DSH headless JSON 与 Antigravity ACP。后两者每轮启动独立子进程，按 native_id 恢复原生会话。DSH 设置 danger-full-access / never，agy 设置 --dangerously-skip-permissions。新会话由浏览器记住上次选择，已有会话绑定 runtime，旧记录默认 codex。服务启动时读取 `.agent-wiki/workspaces.json`（项目名到绝对路径），内置 Wiki 指向当前知识库。通过 `/api/agent/projects` 浏览服务器目录、添加、创建和移除项目，使用写请求校验和原子写入，通知所有页面刷新。移除只改配置，保留目录及会话。新会话绑定项目名和解析后的路径，旧会话默认 Wiki。续聊校验原绑定，目录失效或变化时拒绝发送。技能按项目目录发现，仅 Wiki 会话附加资料和专属指令；桌面端从 Wiki 左侧栏进入工作台（`/agent`），从工作台左上角返回 Wiki，窄屏在顶部切换。两边独立导航并记住各自的路由，工作台统一会话入口，不按技能或会话类型分流；同一会话按本轮意图读取 wiki-query / wiki-ingest / wiki-lint 技能。按用户要求统一使用 YOLO：新建和恢复会话设为 danger-full-access / never，每轮显式设置 dangerFullAccess / never；关闭 Codex 内层沙箱与命令/文件权限审批，适配当前容器的 bwrap 限制。工作目录不限制文件权限，执行可访问容器内当前用户可访问的文件；用户补充问题仍沿用现有交互。普通问答和核验只读由指令约束，仅用户明确要求收录、修改或修复时写入。旧会话续聊采用统一规则。资料路径、URL 与维护需求直接通过对话提供，不设置资料或维护操作面板。消息开头或空白后的 `/` 触发技能菜单，`$` 作为普通文本。Codex 通过 `skills/list` 获取可用技能并补全；发送时按正文中的标记附加 skill input，后端核对启用状态和路径，不接受任意技能路径。DSH 从 ctx.skills.snapshot({cwd}) 读取允许用户调用的技能，agy 通过 ACP available_commands_update 读取原生技能与命令（通知可能早于 session/new 响应）。按运行时和项目目录缓存完整结果 60 秒。发送时校验菜单项，原样传递 /名称，不额外扫描目录或注入技能文件路径。agy 的 Wiki 指令走 ACP systemPrompt.append。DSH 用 backend/dsh_models.mjs 临时替代 headless-runner 查询模型与推理档位，按会话保存选择，每轮通过临时 --patch 覆盖 agent-default-model，未选择时沿用本机配置。agy 通过 agy models 查询选项。三个运行时的模型目录按 runtime 缓存在 AgentService 内存中，合并并发查询。首次成功后每 24 小时后台刷新，手动刷新走 POST /api/agent/models/refresh，失败保留旧值，服务关闭时取消定时器。新会话默认使用 Codex 的 `gpt-6-luna`（Low）、DSH 的 DeepSeek-V4.1-Flash（High）或 Antigravity 的 Gemini 4 Hydrogen（High）。已有会话保留所选模型，不改本机全局模型配置。模型和 Fast 控件通过 `model/list` 获取选项和能力，按轮传入 model / serviceTier，不改全局配置；会话索引保存最近使用的模型、推理强度和服务档位。Wiki 会话每轮结束后比较 source / wiki 文件内容哈希，发生变化才执行结构检查和刷新阅读索引；已有未提交内容不等于本轮改动。复用现有技能，不另写一套知识维护规则。不同会话可并行，每个会话同时只运行一轮。按会话隔离停止、状态和内容检查基线。页面离开时关闭 SSE 或取消长轮询，不中断 Agent。正确处理流式消息、审批与完成事件；完成事件可能只含部分 items，不能用它覆盖前面的提问与工具记录。工作台消息支持混排 `openui` / `openui-lang` 代码块，由 `web/src/agent/openuiBlocks.ts` 拆分并按需懒加载 `web/src/agent/openui.tsx`（`@openuidev/react-lang` 轻量组件库）流式渲染，追问按钮回填输入框供用户确认；对应调用规范维护在 `.agents/skills/openui/SKILL.md`。
 
 会话管理通过 `POST /api/agent/sessions` 和 `web/src/agent/SessionRow.tsx` 实现。改名、归档、取消归档不修改 updated_at，归档会话继续发送时自动恢复。活动会话允许改名、置顶、取消置顶和标记已读。清除未读须匹配轮次。删除须经用户确认，只清理工作台索引、待发消息、本地历史文件和对应缓存，保留运行时原生会话与项目文件。测试使用临时会话。
 
@@ -100,15 +100,15 @@ Web 与桌面端共用 `backend/agent.py` 的 `AgentService`。`backend/workbenc
 
 ## 持续维护
 
-arXiv HTML 快照使用 `uv run fetch-arxiv <URL或编号> --doc-id <ID>`（`cli/fetch_arxiv.py`），流程见 [arXiv HTML 抓取工具](docs/reference.md#arxiv-html-抓取工具)。工具只处理抓取、转换和快照报告；卡片、索引、主题及维护核验时间仍按 ingest 流程更新。
+arXiv HTML 快照使用 `uv run fetch-arxiv <URL或编号> --doc-id <ID>`（`cli/fetch_arxiv.py`），流程见 [arXiv HTML 抓取工具](docs/reference.md#arxiv-html-抓取工具)。工具只处理抓取、转换和快照报告；卡片、索引、主题及维护核验时间仍按 wiki-ingest 流程更新。
 
 用户新增/修改笔记、专题文章或项目文档后，以及提交前，运行 `uv run python scripts/check_maintenance.py`。默认不联网，只检查本地原文与维护状态并展示已有外部核验记录；需要比较已收录 Git 仓库默认分支 HEAD 时显式加 `--check-remote`。脚本只读，退出码 1 表示存在待维护项或启用后的 Git 远端检查失败，不代表脚本故障。`--json` 提供当前原文哈希、必查卡片、主题/双向关联复核候选和回归题候选，并以 `check_remote` 标明是否启用远端检查；仅启用时报告 HEAD 差异。默认检查通过不表示远端版本已核验，扫描不自动更新已核验 commit。
 
-原文变化时保留 `doc_id`，按 ingest 的增量维护流程复核内容。先完成卡片、关联与必要主题更新，验证后才更新该文档的维护基线；扫描或只改了一半不能刷新基线。删除或疑似改名只报告，不自动删除文档记录。详情及状态文件格式见 [维护状态格式](docs/reference.md#维护状态格式)。
+原文变化时保留 `doc_id`，按 wiki-ingest 的增量维护流程复核内容。先完成卡片、关联与必要主题更新，验证后才更新该文档的维护基线；扫描或只改了一半不能刷新基线。删除或疑似改名只报告，不自动删除文档记录。详情及状态文件格式见 [维护状态格式](docs/reference.md#维护状态格式)。
 
 每次 wiki 知识内容维护任务（包括独立的删除、分类或关联调整）完成并验证通过后，按 知识库的 `wiki/CHANGELOG.md` 的约定新增一条任务记录，说明增删改及原因，并附文档 ID 和有效链接。日志记录变化历史，`maintenance.json` 保存当前维护状态，备份由用户独立管理。
 
-`wiki/CHANGELOG.md` 只记录 wiki 知识内容变更，不记录代码、工具、流程规范变更或无内容改动的检查。纯 lint 不记日志；根据 lint 修复知识内容后，记录实际变化及原因。
+`wiki/CHANGELOG.md` 只记录 wiki 知识内容变更，不记录代码、工具、流程规范变更或无内容改动的检查。纯 wiki-lint 不记日志；根据 wiki-lint 修复知识内容后，记录实际变化及原因。
 
 阅读批注由 `backend/annotations.py` 和 `web/src/reader/useAnnotations.tsx` 管理，通过 `/api/annotations` 读写 `wiki/annotations.json`，复用本机来源与请求标记校验。按文档 ID + card/source/translation 隔离，其他本地文档按路径区分；文字锚点采用选中文字与上下文，歧义或失效时保留批注并提示。标注不写入原文、知识索引或维护状态，不计入知识内容哈希检测或维护日志；批注文件及写入临时文件不开放静态访问，测试使用临时目录。
 

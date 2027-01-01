@@ -21,7 +21,7 @@ class FakeRPC:
         self.calls, self.answers, self.threads = [], [], {}
         self.next_turn = 0
         self.skills = [
-            {"name": "ingest", "description": "收录资料", "path": "/skills/ingest/SKILL.md", "enabled": True},
+            {"name": "wiki-ingest", "description": "收录资料", "path": "/skills/wiki-ingest/SKILL.md", "enabled": True},
             {"name": "hidden", "description": "已禁用", "path": "/skills/hidden/SKILL.md", "enabled": False},
         ]
 
@@ -469,35 +469,35 @@ class AgentTests(unittest.TestCase):
 
     def test_skill_discovery_and_explicit_invocation(self):
         listed = self.agent.skills()
-        self.assertEqual([item["name"] for item in listed["skills"]], ["ingest"])
+        self.assertEqual([item["name"] for item in listed["skills"]], ["wiki-ingest"])
         self.assertEqual(self.agent.rpc.calls[-1][1], {"cwds": [str(self.root)], "forceReload": True})
-        self.agent.send({"text": "/ingest 请收录链接", "skills": listed["skills"]})
+        self.agent.send({"text": "/wiki-ingest 请收录链接", "skills": listed["skills"]})
         inputs = self.agent.rpc.calls[-1][1]["input"]
-        self.assertEqual(inputs[0]["text"], "/ingest 请收录链接")
-        self.assertEqual(inputs[1], {"type": "skill", "name": "ingest", "path": "/skills/ingest/SKILL.md"})
+        self.assertEqual(inputs[0]["text"], "/wiki-ingest 请收录链接")
+        self.assertEqual(inputs[1], {"type": "skill", "name": "wiki-ingest", "path": "/skills/wiki-ingest/SKILL.md"})
 
     def test_manual_mentions_deleted_markers_and_literal_dollars(self):
         self.agent.connect()
-        selected = [{"name": "ingest", "path": "/skills/ingest/SKILL.md"}]
-        self.assertEqual(len(self.agent._skill_inputs("/ingest /ingest 请收录", [])), 1)
-        for message in ("普通提问", "/ingestion", "$100", "$ingest", r"\/ingest", "//ingest", "a/ingest",
-                        "/ingest/file", "https://example.org/ingest", "/ingest.md"):
+        selected = [{"name": "wiki-ingest", "path": "/skills/wiki-ingest/SKILL.md"}]
+        self.assertEqual(len(self.agent._skill_inputs("/wiki-ingest /wiki-ingest 请收录", [])), 1)
+        for message in ("普通提问", "/wiki-ingestion", "$100", "$wiki-ingest", r"\/wiki-ingest", "//wiki-ingest", "a/wiki-ingest",
+                        "/wiki-ingest/file", "https://example.org/wiki-ingest", "/wiki-ingest.md"):
             self.assertEqual(self.agent._skill_inputs(message, selected), [], message)
 
     def test_selected_skill_must_be_enabled_and_match_server_path(self):
         self.agent.connect()
-        for selection in ([{"name": "ingest", "path": "/etc/passwd"}], [{"name": "hidden", "path": "/skills/hidden/SKILL.md"}], ["ingest"]):
+        for selection in ([{"name": "wiki-ingest", "path": "/etc/passwd"}], [{"name": "hidden", "path": "/skills/hidden/SKILL.md"}], ["wiki-ingest"]):
             with self.subTest(selection=selection), self.assertRaises(AgentError):
-                self.agent.send({"text": "/ingest /hidden", "skills": selection})
+                self.agent.send({"text": "/wiki-ingest /hidden", "skills": selection})
         self.assertFalse(any(method == "thread/start" for method, _ in self.agent.rpc.calls))
 
     def test_duplicate_skill_names_require_a_selection(self):
         self.agent.connect()
-        self.agent.rpc.skills.append({"name": "ingest", "description": "另一个", "path": "/other/ingest/SKILL.md", "enabled": True})
+        self.agent.rpc.skills.append({"name": "wiki-ingest", "description": "另一个", "path": "/other/wiki-ingest/SKILL.md", "enabled": True})
         with self.assertRaisesRegex(AgentError, "多个同名技能"):
-            self.agent._skill_inputs("/ingest 收录", [])
-        inputs = self.agent._skill_inputs("/ingest 收录", [{"name": "ingest", "path": "/other/ingest/SKILL.md"}])
-        self.assertEqual(inputs[0]["path"], "/other/ingest/SKILL.md")
+            self.agent._skill_inputs("/wiki-ingest 收录", [])
+        inputs = self.agent._skill_inputs("/wiki-ingest 收录", [{"name": "wiki-ingest", "path": "/other/wiki-ingest/SKILL.md"}])
+        self.assertEqual(inputs[0]["path"], "/other/wiki-ingest/SKILL.md")
 
     def test_codex_concurrent_threads_and_local_history(self):
         first, second = self.start(), self.start()

@@ -1,10 +1,10 @@
 """对照外部快照原文与中文译文的结构，报告缺失、过期和疑似漏翻。
 
 用法：
-  uv run python .agents/skills/translate/scripts/check.py <快照目录>...   # 检查指定译文
-  uv run python .agents/skills/translate/scripts/check.py --all          # 检查全部已有译文
-  uv run python .agents/skills/translate/scripts/check.py --pending      # 列出待翻译或已过期的英文快照
-  uv run python .agents/skills/translate/scripts/check.py --register <快照目录>...  # 检查通过后登记到 snapshot.json
+  uv run python .agents/skills/wiki-translate/scripts/check.py <快照目录>...   # 检查指定译文
+  uv run python .agents/skills/wiki-translate/scripts/check.py --all          # 检查全部已有译文
+  uv run python .agents/skills/wiki-translate/scripts/check.py --pending      # 列出待翻译或已过期的英文快照
+  uv run python .agents/skills/wiki-translate/scripts/check.py --register <快照目录>...  # 检查通过后登记到 snapshot.json
 """
 import argparse
 import hashlib

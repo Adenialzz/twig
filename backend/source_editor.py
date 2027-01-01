@@ -1,4 +1,4 @@
-"""用户笔记的正文编辑；卡片维护仍由 ingest 完成。"""
+"""用户笔记的正文编辑；卡片维护仍由 wiki-ingest 完成。"""
 
 import hashlib
 import json

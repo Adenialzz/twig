@@ -42,7 +42,7 @@ description: 在 Web 工作台回复中嵌入 OpenUI Lang（https://github.com/t
 - 每行一条赋值语句：`id = Component(arg1, arg2)`。
 - 字符串统一使用双引号 `"..."`，内部双引号用 `\"` 转义。
 - `Table` 的单元格统一用字符串；`BarChart` 的 `values` 用数字。
-- 涉及 Wiki 内容时，仍遵循 `query` 技能的查库与事实核验要求。
+- 涉及 Wiki 内容时，仍遵循 `wiki-query` 技能的查库与事实核验要求。
 
 ## 示例
 
