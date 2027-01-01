@@ -134,7 +134,7 @@ const subscribe = (listener: () => void) => {
   const switched=()=>{previous=current();previousState=history.state;listener();};
   const changed=()=>{
     const next=currentRoute();
-    const leavingReader=!isReaderPage(next);
+    const leavingReader=!isReaderPage(next)||(next.page==='journal')!==(parseRoute(previous)?.page==='journal');
     const listOnly=!leavingReader&&!isReading(next)&&isReaderPage(parseRoute(previous)??{});
     if(!listOnly&&current()!==previous&&[...leaveGuards].some(guard=>!guard(leavingReader))){
       history.replaceState(previousState,'',previous);return;

@@ -85,25 +85,23 @@ it('opens journal links in the workspace and saves a background draft before clo
     return new Response('原文内容');
   });
   vi.stubGlobal('fetch',requests);
-  render(<><a href="/journal/first">打开随笔</a><a href="/journal">随笔列表</a><Page/></>);
-  fireEvent.click(screen.getByText('打开随笔'),{metaKey:true});
-  fireEvent.click(await screen.findByRole('button',{name:'编辑随笔'}));
+  history.replaceState(null,'','/journal/first');
+  render(<Page/>);
   const editor=await screen.findByLabelText('随笔正文');
   fireEvent.change(editor,{target:{value:'随笔草稿'}});
-  fireEvent.click(screen.getByText('随笔列表'),{metaKey:true});
   const link=await screen.findByRole('link',{name:/乙随笔/});
   expect(link.getAttribute('href')).toBe('/journal/second');
   expect(fireEvent.click(link,{metaKey:true})).toBe(false);
   await screen.findByRole('tab',{name:'随笔 · 乙随笔'});
-  expect(screen.queryByRole('region',{name:'随笔列表'})).toBeNull();
-  expect(screen.getAllByRole('tab')).toHaveLength(3);
+  expect(screen.getByRole('region',{name:'随笔列表'})).toBeTruthy();
+  expect(screen.getAllByRole('tab')).toHaveLength(2);
   fireEvent.click(screen.getByRole('tab',{name:'随笔 · 甲随笔'}));
-  expect(screen.getByLabelText('随笔正文')).toBe(editor);
-  fireEvent.click(screen.getByRole('tab',{name:/原文 ·/}));
+  expect(screen.getByRole('textbox',{name:'随笔正文'})).toBe(editor);
+  fireEvent.click(screen.getByRole('tab',{name:'随笔 · 乙随笔'}));
   fireEvent.click(screen.getByRole('button',{name:'关闭 随笔 · 甲随笔'}));
-  await waitFor(()=>expect(screen.getAllByRole('tab')).toHaveLength(2));
+  await waitFor(()=>expect(screen.getAllByRole('tab')).toHaveLength(1));
   expect(requests).toHaveBeenCalledWith('/api/journal',expect.objectContaining({method:'POST',body:expect.stringContaining('随笔草稿')}));
-  expect(location.pathname+location.search).toBe('/doc/abc123/source');
+  expect(location.pathname+location.search).toBe('/journal/second');
 });
 
 it('keeps one sidebar and preserves its filters across tab changes and closing the last document',async()=>{

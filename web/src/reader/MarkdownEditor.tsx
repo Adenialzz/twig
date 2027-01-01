@@ -82,6 +82,16 @@ export function MarkdownEditor({ref,value,onChange,label,placeholder,path,librar
       el.setSelectionRange(pos,pos);
     }
   },[value,mode,preview,scrollPane,split,canSplit]);
+  useLayoutEffect(()=>{
+    const el=source.current;
+    if(!el||!positionKey?.startsWith('journal/')||mode!=='source'||preview)return;
+    const key='wiki.cursor.'+positionKey+'.source';
+    const pos=Number(localStorage.getItem(key));
+    el.setSelectionRange(pos,pos);
+    const save=()=>localStorage.setItem(key,String(el.selectionEnd));
+    window.addEventListener('pagehide',save);
+    return ()=>{save();window.removeEventListener('pagehide',save);};
+  },[positionKey,mode,preview]);
   useEditorPosition(positionKey&&!preview&&(mode==='source'||visualReady)?positionKey+'.'+mode:undefined,scrollPane,draftPosition);
   useImperativeHandle(ref,()=>({
     commit:()=>visual.current?.commit()??true,

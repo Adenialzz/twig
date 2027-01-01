@@ -11,17 +11,17 @@ declare global {
 
 // The app has one persistent window. Browser tabs must retain independent state.
 export const tabStorage=()=>window.wikiDesktop?localStorage:sessionStorage;
-type Section='wiki'|'agent';
+type Section='wiki'|'journal'|'agent';
 const routeKey=(section:Section)=>scopedKey('wiki.desktop.'+section);
 
 export function lastRoute(section:Section){
-  const fallback=section==='agent'?'/agent':'/';
+  const fallback=section==='wiki'?'/':'/'+section;
   if(!window.wikiDesktop)return fallback;
   const path=localStorage.getItem(routeKey(section));
   if(!path)return fallback;
   try{
     const route=parseRoute(path);
-    if(!route||(route.page==='agent')!==(section==='agent'))return fallback;
+    if(!route||(route.page==='agent'||route.page==='journal'?route.page:'wiki')!==section)return fallback;
     if(route.mode==='new'||['note-new','source-edit'].includes(route.page||''))return fallback;
     return href(route);
   }catch{return fallback;}
@@ -35,7 +35,8 @@ export function rememberRoute(section:Section,path:string){
 
 export function restoreDesktop(){
   if(!window.wikiDesktop||location.pathname!=='/'||location.search||location.hash)return;
-  const section=localStorage.getItem(scopedKey('wiki.desktop.active'))==='agent'?'agent':'wiki';
+  const active=localStorage.getItem(scopedKey('wiki.desktop.active'));
+  const section=active==='agent'||active==='journal'?active:'wiki';
   history.replaceState(null,'',lastRoute(section));
 }
 

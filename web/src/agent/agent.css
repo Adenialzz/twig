@@ -1,7 +1,7 @@
-/* 工作台整体骨架（全屏单层顶栏，不再占用独立 module-bar） */
+/* 工作台整体骨架 */
 .agent-view {
   --history-width: 268px;
-  height: 100dvh;
+  height: var(--module-height);
   display: grid;
   grid-template-columns: var(--history-width) minmax(0, 1fr);
   position: relative;
@@ -57,7 +57,7 @@
   filter: brightness(1.06);
 }
 
-/* 左侧边栏：返回 Wiki、新建、筛选、项目与会话 */
+/* 左侧边栏：新建、筛选、项目与会话 */
 .agent-history {
   display: flex;
   flex-direction: column;
@@ -491,22 +491,6 @@
   gap: 8px;
   flex: none;
   min-width: 0;
-}
-.agent-header-actions {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  padding-left: 6px;
-  border-left: 1px solid var(--line);
-}
-.agent-view .agent-header-actions .icon-button {
-  border: 0;
-  background: transparent;
-  padding: 0;
-}
-.agent-view .agent-header-actions .icon-button:hover {
-  background: var(--bg-hover);
-  color: var(--ink);
 }
 .agent-view .agent-sidebar-toggle {
   flex: none;
@@ -1661,7 +1645,6 @@
 @container agent-header (max-width: 760px) {
   .agent-header-badge, .agent-files-toggle span { display: none; }
   .agent-header-left, .agent-header-right { gap: 4px; }
-  .agent-header-actions { padding-left: 4px; border-left: 0; }
 }
 @container agent-header (max-width: 560px) {
   .agent-history-toggle span,
@@ -1683,8 +1666,6 @@
     clip-path: inset(50%);
   }
   .agent-connection button .icon { display: inline-block; vertical-align: middle; }
-  .agent-header-actions { padding: 0; gap: 2px; }
-  .agent-header-actions .ghost-button { padding-inline: 4px; font-size: var(--text-xs); }
 }
 .agent-message .prose img.agent-clickable-image {
   cursor: zoom-in;

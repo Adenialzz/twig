@@ -1,4 +1,3 @@
-import {newUuid} from './uuid';
 import {lazy,Suspense,useLayoutEffect,useRef,useState} from 'react';
 import {api,errorMessage} from './api';
 import {Icon} from './Icon';
@@ -90,11 +89,6 @@ export function CreateDialog({onClose,refresh,library}:{onClose:()=>void;refresh
             });
           }}><Icon name={icon} size={16}/>{label}</button>)}
       </div>
-        <button type="button" className="ghost-button" disabled={sending} onClick={()=>{
-          const doc=newUuid();
-          navigate({page:'journal',doc,mode:'new'});
-          if(currentRoute().doc===doc)onClose();
-        }}><Icon name="journal" size={16}/>写随笔</button>
       </div>}
       <div role="tabpanel" id="create-panel-note" aria-labelledby="create-tab-note" hidden={active!=='note'}>
         {noteOpened&&<Suspense fallback={<p role="status">正在打开笔记…</p>}>
