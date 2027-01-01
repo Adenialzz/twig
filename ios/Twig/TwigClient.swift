@@ -10,6 +10,8 @@ struct Outgoing: Encodable {
     let thread_id: String?
     let text: String
     var workspace, runtime: String?
+    var model, effort, context_doc: String?
+    var fast: Bool?
     var client_message_id = UUID().uuidString
 }
 
@@ -74,6 +76,20 @@ final class TwigClient: Sendable {
 
     func logout() async throws {
         _ = try await post("logout", Data(), form: true)
+    }
+
+    func models(_ runtime: String, refresh: Bool = false) async throws -> [ModelOption] {
+        struct Catalog: Decodable { let models: [ModelOption] }
+        let data: Data
+        if refresh {
+            data = try await post("api/agent/models/refresh", JSONEncoder().encode(["runtime": runtime]))
+        } else {
+            let url = origin.appending(path: "api/agent/models").appending(queryItems: [.init(name: "runtime", value: runtime)])
+            let (body, response) = try await session.data(from: url)
+            try check(response, body)
+            data = body
+        }
+        return try JSONDecoder().decode(Catalog.self, from: data).models
     }
 
     func send(_ message: Outgoing) async throws -> String {

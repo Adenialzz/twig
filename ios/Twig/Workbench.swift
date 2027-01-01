@@ -4,6 +4,7 @@ struct Session: Decodable, Identifiable {
     let id, title, workspace, state: String
     let archived, unread: Bool?
     let error, runtime, turn_id: String?
+    let model, effort, service_tier: String?
     var updated_at: Double
 
     var canSteer: Bool { runtime == "codex" && state == "running" && turn_id != nil }
@@ -84,6 +85,9 @@ struct Delta: Decodable {
 
 struct Workbench: Decodable {
     let stream_id: String
+    let model, effort, service_tier: String?
+    let cli_defaults: [String: Generation]?
+    let model_versions: [String: Int]?
     var revision: Int
     var sessions: [Session]
     var thread: Conversation?
@@ -117,5 +121,26 @@ struct Workbench: Decodable {
         }
         sessions.sort { $0.updated_at > $1.updated_at }
         revision = delta.revision
+    }
+}
+
+struct Generation: Decodable {
+    var model, effort: String?
+    var fast: Bool?
+}
+
+struct ModelOption: Decodable, Identifiable {
+    let model, name: String
+    let efforts: [String]?
+    let default_effort, fast_tier: String?
+    let selected: Bool?
+    var id: String { model }
+
+    // Antigravity 把推理档位同时写入模型 ID 和显示名称。
+    var variant: (family: String, name: String, level: String)? {
+        guard let level = model.split(separator: "-").last.map(String.init),
+              ["off", "none", "minimal", "low", "medium", "high", "xhigh", "max"].contains(level),
+              name.lowercased().hasSuffix(" (" + level + ")") else { return nil }
+        return (String(model.dropLast(level.count + 1)), String(name.dropLast(level.count + 3)), level)
     }
 }

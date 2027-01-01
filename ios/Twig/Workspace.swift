@@ -12,8 +12,14 @@ final class Workspace {
     var pending: [String: Outgoing] = [:]
     var sending = Set<String>()
     var failures: [String: String] = [:]
-    var project = "Wiki"
-    var runtime = "codex"
+    var attachments: [String: Article] = [:]
+    var choices: [String: Generation] = [:]
+    var project = "Wiki" {
+        didSet { if project != "Wiki" { attachments[""] = nil } }
+    }
+    var runtime = "codex" {
+        didSet { if runtime != oldValue { choices[""] = nil } }
+    }
     var refresh = 0
     var operating = Set<String>()
     var operationErrors: [String: String] = [:]
@@ -76,9 +82,11 @@ final class Workspace {
         guard let client, !sending.contains(id) else { return }
         let text = drafts[id, default: ""].trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty else { return }
-        let message = pending[id] ?? (id.isEmpty
-            ? Outgoing(thread_id: nil, text: text, workspace: project, runtime: runtime)
-            : Outgoing(thread_id: id, text: text))
+        let choice = choices[id]
+        let message = pending[id] ?? Outgoing(
+            thread_id: id.isEmpty ? nil : id, text: text,
+            workspace: id.isEmpty ? project : nil, runtime: id.isEmpty ? runtime : nil,
+            model: choice?.model, effort: choice?.effort, context_doc: attachments[id]?.id, fast: choice?.fast)
         pending[id] = message
         sending.insert(id)
         failures[id] = nil
@@ -86,6 +94,8 @@ final class Workspace {
         do {
             let thread = try await client.send(message)
             drafts[id] = nil
+            attachments[id] = nil
+            choices[id] = nil
             pending[id] = nil
             if id.isEmpty && selectedID == nil {
                 selectedID = thread

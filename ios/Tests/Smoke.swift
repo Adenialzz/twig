@@ -63,11 +63,25 @@ struct Smoke {
         precondition(list.recent.first?.id == id && list.workspaces.contains("Demo"))
         let workspace = Workspace()
         workspace.client = client
+        let models = try await client.models("codex")
+        precondition(models.first?.fast_tier == "priority" && models.first?.efforts == ["medium", "high"])
+        let refreshed = try await client.models("codex", refresh: true)
+        precondition(refreshed.last?.model == "other-model" && refreshed.last?.fast_tier == nil)
+        workspace.attachments[""] = created
+        workspace.project = "Demo"
+        precondition(workspace.attachments[""] == nil)
+        workspace.choices[""] = Generation(model: "test-model", effort: "medium", fast: true)
+        workspace.runtime = "dsh"
+        precondition(workspace.choices[""] == nil)
+        workspace.runtime = "codex"
+        workspace.attachments[id] = created
+        workspace.choices[id] = Generation(model: "test-model", effort: "high", fast: true)
         workspace.drafts[id] = "继续"
         await workspace.send(in: id)
-        precondition(workspace.pending[id] != nil && workspace.drafts[id] == "继续")
+        precondition(workspace.pending[id]?.context_doc == created.id && workspace.drafts[id] == "继续")
         await workspace.send(in: id)
         precondition(workspace.pending[id] == nil && workspace.drafts[id] == nil)
+        precondition(workspace.attachments[id] == nil && workspace.choices[id] == nil)
         workspace.selectedID = id
         let watch = Task { await workspace.watch(client, thread: id) }
         while workspace.snapshot?.thread?.turns.last?.items.last?.text != "开始同步" {
@@ -78,6 +92,7 @@ struct Smoke {
         await watch.value
         let active = try await client.state(id)
         precondition(active.running.first?.canSteer == true)
+        precondition(active.running.first?.effort == "high" && active.running.first?.service_tier == "priority")
         do {
             try await client.steer(thread: id, turn: "1", text: "过期")
             fatalError("过期插话被接受")

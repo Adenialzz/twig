@@ -105,46 +105,8 @@ struct ChatView: View {
                     model.failures[id] = nil
                 }.font(.caption)
             }
-            VStack(alignment: .leading, spacing: 8) {
-                TextField(steer ? "补充当前任务的要求" : "给 Agent 发送消息…", text: Binding(
-                    get: { model.drafts[id] ?? "" }, set: { model.drafts[id] = $0 }
-                ), axis: .vertical)
-                    .focused($composing).lineLimit(1...6).padding(.horizontal, 6).disabled(retry || model.operating.contains(id))
-                HStack {
-                    if id.isEmpty {
-                        Picker("运行时", selection: $model.runtime) {
-                            Text("Codex").tag("codex")
-                            ForEach(model.snapshot?.installed ?? [], id: \.self) { runtime in
-                                Text(runtime == "agy" ? "Antigravity" : "DSH").tag(runtime)
-                            }
-                        }.disabled(retry)
-                    }
-                    Spacer()
-                    Button {
-                        if steer, let turn = session?.turn_id, let text = model.drafts[id] {
-                            Task {
-                                await model.perform(in: id) { api in
-                                    try await api.steer(thread: id, turn: turn, text: text)
-                                    if model.drafts[id] == text { model.drafts[id] = nil }
-                                }
-                            }
-                        } else {
-                            Task { await model.send(in: id) }
-                        }
-                    } label: {
-                        if steer || retry {
-                            Text(steer ? "插话" : sending ? "发送中" : "重试")
-                        } else {
-                            Image(systemName: "arrow.up.circle.fill").font(.largeTitle)
-                        }
-                    }
-                    .accessibilityLabel(steer ? "插话" : retry ? "重试" : "发送")
-                    .disabled(busy || (active && !retry && !steer) ||
-                              model.drafts[id, default: ""].trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-                }
-            }
-            .padding(10)
-            .background(Color.secondary.opacity(0.10), in: RoundedRectangle(cornerRadius: 22))
+            ChatInput(model: model, id: id, session: session, active: active, retry: retry, steer: steer,
+                      busy: busy, composing: $composing)
         }.padding(.horizontal).padding(.vertical, 10).background(.background)
     }
 }

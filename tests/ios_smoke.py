@@ -65,6 +65,10 @@ def smoke(root):
         try:
             run([executable, f"127.0.0.1:{http.server_port}", root], check=True, timeout=30)
             assert agent.rpc.next_turn == 3
+            followup = [args for method, args in agent.rpc.calls if method == "turn/start"][1]
+            assert followup["model"] == "test-model" and followup["effort"] == "high"
+            assert followup["serviceTier"] == "priority"
+            assert "本次围绕资料：跨端测试（doc_id:" in followup["input"][0]["text"]
             assert agent.rpc.answers == [(7, {"answers": {
                 "scope": {"answers": ["全文"]}, "style": {"answers": ["简洁"]}}}, None)]
             assert [args for method, args in agent.rpc.calls if method == "turn/interrupt"] == [
