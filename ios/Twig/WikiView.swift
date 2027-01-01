@@ -20,12 +20,19 @@ private enum HomeSection: String, CaseIterable {
     case reads = "最近阅读", updates = "最近更新", pending = "待整理", topics = "主题"
 }
 
+private struct PageBounds: PreferenceKey {
+    static var defaultValue: Anchor<CGRect>? { nil }
+    static func reduce(value: inout Anchor<CGRect>?, nextValue: () -> Anchor<CGRect>?) {
+        value = nextValue() ?? value
+    }
+}
+
 struct WikiView: View {
     let api: TwigClient
     @State private var library: Library?
     @State private var history: WikiHistory?
-    @State private var section = HomeSection.reads
-    @State private var expanded = false
+    @State private var section: HomeSection? = .reads
+    @State private var expanded: Set<HomeSection> = []
     @State private var shortcut: Shortcut?
     @State private var topic: Library.Topic?
     @State private var selected: Article?
@@ -37,29 +44,33 @@ struct WikiView: View {
     private var term: String { query.trimmingCharacters(in: .whitespacesAndNewlines) }
 
     var body: some View {
-        ScrollView {
-            LazyVStack(spacing: 0) {
-                header
-                Group {
-                    if let error { Text(error).foregroundStyle(.red).padding() }
-                    if let library, let history {
-                        if term.isEmpty {
-                            tabs
-                            overview(library, history)
-                        } else {
+        VStack(spacing: 0) {
+            header
+            if let error {
+                Button(error + "  重试") { Task { await reload() } }.font(.footnote).padding(.horizontal)
+            }
+            if let library, let history {
+                if term.isEmpty {
+                    pages(library, history)
+                } else {
+                    ScrollView {
+                        LazyVStack(spacing: 0) {
                             WikiResults(api: api, library: library, query: term) { selected = $0 }
-                        }
-                    } else if error == nil { ProgressView().padding() }
-                }.padding(.horizontal, 20)
+                        }.padding(.horizontal, 20)
+                    }
+                    .scrollDismissesKeyboard(.interactively)
+                    .refreshable { await reload() }
+                }
+            } else {
+                if error == nil { ProgressView().padding() }
+                Spacer()
             }
         }
-        .scrollDismissesKeyboard(.interactively)
         .navigationTitle("Wiki")
         #if os(iOS)
         .toolbar(.hidden, for: .navigationBar)
         #endif
         .task { if library == nil { await reload() } }
-        .refreshable { await reload() }
         .navigationDestination(item: $shortcut) { item in
             switch item {
             case .offline: OfflineView()
@@ -120,31 +131,69 @@ struct WikiView: View {
         }.padding(.top, 8).padding(.bottom, 15)
     }
 
-    private var tabs: some View {
-        HStack(spacing: 0) {
-            ForEach(HomeSection.allCases, id: \.self) { item in
-                if item != .reads { Spacer(minLength: 4) }
-                Button {
-                    section = item
-                    expanded = false
-                } label: {
-                    Text(item.rawValue).font(.body.weight(item == section ? .semibold : .regular))
-                        .lineLimit(1).minimumScaleFactor(0.75).frame(minHeight: 44)
-                        .foregroundStyle(item == section ? twigAccent : .primary)
-                        .overlay(alignment: .bottom) {
-                            if item == section { Capsule().fill(twigAccent).frame(height: 3) }
+    private func pages(_ library: Library, _ history: WikiHistory) -> some View {
+        VStack(spacing: 0) {
+            HStack(spacing: 0) {
+                ForEach(HomeSection.allCases, id: \.self) { item in
+                    Button {
+                        withAnimation(.snappy) { section = item }
+                    } label: {
+                        Text(item.rawValue).font(.body.weight(item == section ? .semibold : .regular))
+                            .lineLimit(1).minimumScaleFactor(0.75)
+                            .frame(maxWidth: .infinity, minHeight: 44)
+                            .foregroundStyle(item == section ? twigAccent : .primary)
+                            .contentShape(Rectangle())
+                    }.accessibilityAddTraits(item == section ? .isSelected : [])
+                }
+            }.overlay(alignment: .bottom) { Divider() }.padding(.horizontal, 12)
+            ScrollViewReader { reader in
+                ScrollView(.horizontal) {
+                    HStack(spacing: 0) {
+                        ForEach(HomeSection.allCases, id: \.self) { page in
+                            ScrollView {
+                                LazyVStack(spacing: 0) {
+                                    overview(library, history, page)
+                                }.padding(.horizontal, 20)
+                            }
+                            .refreshable { await reload() }
+                            .scrollDismissesKeyboard(.interactively)
+                            .containerRelativeFrame(.horizontal)
+                            .id(page)
                         }
-                }.accessibilityAddTraits(item == section ? .isSelected : [])
+                    }
+                    .scrollTargetLayout()
+                    .anchorPreference(key: PageBounds.self, value: .bounds) { $0 }
+                }
+                .scrollIndicators(.hidden, axes: .horizontal)
+                .scrollTargetBehavior(.paging)
+                .scrollPosition(id: $section)
+                .onAppear {
+                    if let section { reader.scrollTo(section, anchor: .leading) }
+                }
             }
-        }.overlay(alignment: .bottom) { Divider() }
+        }
+        .overlayPreferenceValue(PageBounds.self) { anchor in
+            GeometryReader { proxy in
+                if let anchor, proxy.size.width > 0 {
+                    // 直接读取分页容器的位置，拖动时无需逐帧重算四个列表。
+                    let bounds = proxy[anchor]
+                    let last = CGFloat(HomeSection.allCases.count - 1)
+                    let progress = min(last, max(0, -bounds.minX / proxy.size.width))
+                    let slot = (proxy.size.width - 24) / (last + 1)
+                    Capsule().fill(twigAccent)
+                        .frame(width: min(64, slot * 0.75), height: 3)
+                        .position(x: 12 + (progress + 0.5) * slot, y: bounds.minY - 1.5)
+                }
+            }.allowsHitTesting(false)
+        }
     }
 
-    @ViewBuilder private func overview(_ library: Library, _ history: WikiHistory) -> some View {
-        switch section {
+    @ViewBuilder private func overview(_ library: Library, _ history: WikiHistory, _ page: HomeSection) -> some View {
+        switch page {
         case .reads:
             let docs = Dictionary(uniqueKeysWithValues: library.documents.map { ($0.id, $0) })
             let reads = history.reads.filter { docs[$0.id] != nil }
-            preview(reads, empty: "还没有阅读记录") { read in
+            preview(page, reads, empty: "还没有阅读记录") { read in
                 if let doc = docs[read.id] {
                     WikiRow(title: doc.title, symbol: read.view.isEmpty ? "square.on.square" : "doc.text") {
                         selected = doc
@@ -160,13 +209,13 @@ struct WikiView: View {
                 }
             }
         case .updates:
-            preview(library.documents.sorted(by: Article.latest), empty: "还没有资料") { doc in
+            preview(page, library.documents.sorted(by: Article.latest), empty: "还没有资料") { doc in
                 WikiRow(title: doc.title) { selected = doc } detail: { Text(doc.dateLabel) }
             }
         case .pending:
             let pending = library.documents.filter { !library.pendingReason($0).isEmpty }
                 .sorted { ($0.ingested_at ?? "") > ($1.ingested_at ?? "") }
-            preview(pending, empty: "笔记都已整理") { doc in
+            preview(page, pending, empty: "笔记都已整理") { doc in
                 WikiRow(title: doc.title, symbol: "square.and.pencil") { selected = doc } detail: {
                     Text(library.pendingReason(doc))
                 }
@@ -177,7 +226,7 @@ struct WikiView: View {
                 let a = counts[$0.slug, default: 0], b = counts[$1.slug, default: 0]
                 return a == b ? $0.name.localizedStandardCompare($1.name) == .orderedAscending : a > b
             }
-            preview(topics, empty: "还没有主题") { item in
+            preview(page, topics, empty: "还没有主题") { item in
                 WikiRow(title: item.name, symbol: "folder") { topic = item } detail: {
                     Text("\(counts[item.slug, default: 0]) 篇")
                 }
@@ -185,12 +234,15 @@ struct WikiView: View {
         }
     }
 
-    @ViewBuilder private func preview<Item: Identifiable, Row: View>(_ items: [Item], empty: String,
+    @ViewBuilder private func preview<Item: Identifiable, Row: View>(_ page: HomeSection, _ items: [Item], empty: String,
                                                                     @ViewBuilder row: @escaping (Item) -> Row) -> some View {
         if items.isEmpty { Text(empty).foregroundStyle(.secondary).padding(30) }
-        ForEach(items.prefix(expanded ? items.count : 5), content: row)
+        ForEach(items.prefix(expanded.contains(page) ? items.count : 5), content: row)
         if items.count > 5 {
-            Button { expanded.toggle() } label: {
+            Button {
+                if !expanded.insert(page).inserted { expanded.remove(page) }
+            } label: {
+                let expanded = expanded.contains(page)
                 HStack {
                     Text(expanded ? "收起" : "展开全部")
                     Image(systemName: expanded ? "chevron.up" : "chevron.down").font(.subheadline)
@@ -205,6 +257,7 @@ struct WikiView: View {
             if library?.library_id != data.library_id {
                 let local = WikiHistory(host: api.origin, library: data)
                 history = local
+                expanded.removeAll()
                 section = local.reads.contains { read in data.documents.contains { $0.id == read.id } } ? .reads : .updates
             }
             library = data
