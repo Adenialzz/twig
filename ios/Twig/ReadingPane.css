@@ -14,7 +14,7 @@
 .reader-panel:not([hidden]), .reader-shell { height: 100% !important; }
 .reader-shell > .toc-slot { width: 0 !important; border: none !important; }
 #reader { --reader-bar-height: 0px !important; scroll-padding: 60px 0 72px; }
-#reader .reader-inner { padding: 72px 21px 90px; }
+#reader .reader-inner { padding: 72px 24px 90px; }
 #reader .prose :is(h1,h2,h3,h4,h5,h6) { scroll-margin-top: 8px; }
 #reader .doc-header { margin: 0 0 24px; }
 #reader .doc-header h1 { font-size: 28px; line-height: 1.28; text-wrap: pretty; }
@@ -25,14 +25,20 @@
 #reader .doc-dates { font-size: 12px; }
 #reader .doc-dates:has(span + span) span:first-child { display: none; }
 #reader .notice { font-size: 13px; line-height: 1.6; overflow-wrap: anywhere; }
-#reader .prose { font-family: var(--face); font-size: var(--size); line-height: var(--leading); }
+#reader .prose { font-family: var(--face); font-size: var(--size); line-height: var(--leading); letter-spacing: .03em; }
 #reader .prose :is(p, li, blockquote) { font-size: inherit; line-height: inherit; }
-#reader .prose p { margin: 0 0 1em; }
-#reader .prose :is(h1,h2,h3,h4) { font-family: var(--face); line-height: 1.4; margin: 1.45em 0 .65em; }
+#reader .prose p, #reader .prose .bilingual-pair { margin: 0 0 24px; }
+#reader .prose li { margin: 10px 0; }
+#reader .prose :is(li,blockquote,.bilingual-target,.bilingual-source) > p:last-child { margin-bottom: 0; }
+#reader .prose :is(h1,h2,h3,h4) { font-family: var(--face); line-height: 1.45; margin: 1.6em 0 .8em; }
 #reader .prose > :first-child { margin-top: 0; }
 #reader .prose :is(h1,h2) { font-size: 1.28em; }
 #reader .prose h3 { font-size: 1.12em; }
 #reader .prose :is(pre,.table-scroll,.katex-display) { display: block; max-width: 100%; overflow-x: auto; }
+#reader .prose :is(pre,code,table,.katex) { letter-spacing: normal; }
+#reader .prose pre { font-size: max(15px, .79em); line-height: 1.75; }
+#reader .prose pre code { line-height: inherit; }
+#reader .prose table { font-size: max(16px, .84em); line-height: 1.7; }
 #reader .prose .annotation-mark { background: var(--accent-soft); text-decoration: none; }
 #reader .prose img { max-width: 100%; cursor: zoom-in; }
 #reader .prose img[loading="lazy"]:not(.inline-icon,[width],[height],[data-sized]) {

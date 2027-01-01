@@ -86,8 +86,8 @@ struct ReadingView: View {
     @Environment(\.colorScheme) private var scheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
-    @AppStorage("reader.fontSize") private var size = 18.0
-    @AppStorage("reader.leading") private var leading = 1.75
+    @AppStorage("reader.fontSize") private var size = 19.0
+    @AppStorage("reader.leading") private var leading = 1.9
     @AppStorage("reader.serif") private var serif = true
     @AppStorage("reader.background") private var paper = "跟随系统"
     @Environment(\.dismiss) private var dismiss
@@ -153,6 +153,17 @@ struct ReadingView: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar(.hidden, for: .tabBar)
             .toolbar(.hidden, for: .navigationBar)
+            .simultaneousGesture(
+                DragGesture(minimumDistance: 18, coordinateSpace: .local)
+                    .onEnded { drag in
+                        // 仅从正文左侧留白起手，保留表格、代码块和图片的横向交互。
+                        let dx = drag.translation.width
+                        guard !controls.overlay, drag.startLocation.x <= 24,
+                              dx > abs(drag.translation.height) * 1.5,
+                              dx >= 72 || drag.predictedEndTranslation.width >= 140 else { return }
+                        dismiss()
+                    }
+            )
             #endif
             .sheet(isPresented: $formatting) { settings }
             .sheet(isPresented: $editingSource) {
@@ -268,7 +279,8 @@ struct ReadingView: View {
                 }
                 Picker("行距", selection: $leading) {
                     Text("紧凑").tag(1.5)
-                    Text("标准").tag(1.75)
+                    Text("适中").tag(1.75)
+                    Text("标准").tag(1.9)
                     Text("宽松").tag(2.0)
                 }
                 Picker("背景", selection: $paper) {
