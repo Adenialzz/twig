@@ -250,13 +250,14 @@ struct WikiRow<Detail: View>: View {
 }
 
 struct WikiSearchField: View {
+    var placeholder = "搜索资料"
     @Binding var query: String
     @FocusState private var searching: Bool
 
     var body: some View {
         HStack(spacing: 8) {
             Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
-            TextField("搜索资料", text: $query).focused($searching).submitLabel(.search)
+            TextField(placeholder, text: $query).focused($searching).submitLabel(.search)
                 .autocorrectionDisabled().onSubmit { searching = false }
             if !query.isEmpty {
                 Button("清除搜索", systemImage: "xmark.circle.fill") { query = "" }

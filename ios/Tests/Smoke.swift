@@ -12,6 +12,16 @@ struct Smoke {
         let remote = try TwigClient(address: "https://example.org/")
         precondition(remote.origin.absoluteString == "https://example.org")
         let initial = try await client.library()
+        let journalID = UUID().uuidString.lowercased()
+        let draft = JournalText(body: "JournalSmokeExample 第一段")
+        let saved = try await client.saveJournal(draft, id: journalID, library: initial.library_id)
+        let fetched: JournalText = try await client.journal(.init(name: "id", value: journalID), library: initial.library_id)
+        let matches: [JournalRow] = try await client.journal(.init(name: "q", value: "JournalSmokeExample"), library: initial.library_id)
+        precondition(fetched == saved && !saved.revision.isEmpty && matches.first?.name == draft.body)
+        do {
+            _ = try await client.saveJournal(JournalText(body: "旧版本"), id: journalID, library: initial.library_id)
+            fatalError("旧版本不应覆盖新随笔")
+        } catch let error as ServerError where error.status == 409 {}
         let note = Note(title: "跨端测试", content: "TwigOfflineSample 离线正文")
         let created = try await client.create(note, library: initial.library_id)
         let retry = try await client.create(note, library: initial.library_id)

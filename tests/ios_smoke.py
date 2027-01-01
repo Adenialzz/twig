@@ -15,7 +15,7 @@ from tests.test_lan import PeerServer
 def smoke(root):
     executable = root / "smoke"
     run(["swiftc", "ios/Twig/TwigClient.swift", "ios/Twig/Workbench.swift",
-         "ios/Twig/Workspace.swift", "ios/Twig/Library.swift", "ios/Tests/Smoke.swift", "-o", executable], check=True)
+         "ios/Twig/Journal.swift", "ios/Twig/Workspace.swift", "ios/Twig/Library.swift", "ios/Tests/Smoke.swift", "-o", executable], check=True)
     server.ROOT = root
     (root / "wiki").mkdir()
     (root / "wiki/index.json").write_text('{"documents": [], "topics": []}')

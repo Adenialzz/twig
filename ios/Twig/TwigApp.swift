@@ -37,7 +37,7 @@ struct RootView: View {
                             .tabItem { Label("工作台", systemImage: "bubble.left.and.bubble.right") }.tag(1)
                         NavigationStack { WikiView(api: api) }
                             .tabItem { Label("Wiki", systemImage: "books.vertical") }.tag(2)
-                        Reader(api: api, path: "journal")
+                        JournalView(api: api)
                             .tabItem { Label("随笔", systemImage: "book") }.tag(3)
                         NavigationStack {
                             Form {
@@ -63,7 +63,7 @@ struct RootView: View {
                             .navigationTitle("设置")
                         }.tabItem { Label("设置", systemImage: "gearshape") }.tag(4)
                     }
-                    .tint(tab == 2 ? wikiAccent : .teal)
+                    .tint((tab == 2 || tab == 3) ? wikiAccent : .teal)
                     .sheet(isPresented: $model.creating) { NewChat(model: model, state: state) }
                 } else {
                     ProgressView("正在读取会话")
