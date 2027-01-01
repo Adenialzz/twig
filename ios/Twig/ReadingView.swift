@@ -86,9 +86,11 @@ struct ReadingView: View {
     @Environment(\.colorScheme) private var scheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
-    @AppStorage("reader.fontSize") private var size = 19.0
-    @AppStorage("reader.leading") private var leading = 1.9
-    @AppStorage("reader.serif") private var serif = true
+    private static let defaultSize = 17.0
+    private static let defaultLeading = 1.6
+    @AppStorage("reader.fontSize") private var size = Self.defaultSize
+    @AppStorage("reader.leading") private var leading = Self.defaultLeading
+    @AppStorage("reader.serif") private var serif = false
     @AppStorage("reader.background") private var paper = "跟随系统"
     @Environment(\.dismiss) private var dismiss
     @State private var controls = ReadingControls()
@@ -269,12 +271,18 @@ struct ReadingView: View {
                 }
                 Picker("行距", selection: $leading) {
                     Text("紧凑").tag(1.5)
-                    Text("适中").tag(1.75)
-                    Text("标准").tag(1.9)
-                    Text("宽松").tag(2.0)
+                    Text("标准").tag(Self.defaultLeading)
+                    Text("舒展").tag(1.75)
+                    Text("宽松").tag(1.9)
+                    Text("更宽松").tag(2.0)
                 }
                 Picker("背景", selection: $paper) {
                     ForEach(["跟随系统", "暖白", "纯白", "深色"], id: \.self) { Text($0).tag($0) }
+                }
+                Button("恢复默认字体、字号和行距") {
+                    serif = false
+                    size = Self.defaultSize
+                    leading = Self.defaultLeading
                 }
             }
             .navigationTitle("排版")
