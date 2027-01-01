@@ -90,6 +90,7 @@ struct ReadingView: View {
     @AppStorage("reader.leading") private var leading = 1.75
     @AppStorage("reader.serif") private var serif = true
     @AppStorage("reader.background") private var paper = "跟随系统"
+    @Environment(\.dismiss) private var dismiss
     @State private var controls = ReadingControls()
     @State private var formatting = false
     @State private var editing = false
@@ -120,7 +121,12 @@ struct ReadingView: View {
         Reader(controls: controls, style: style, history: history, api: api,
                path: path.hasSuffix("/note") ? "doc/" + doc.id : path)
             .background(background.ignoresSafeArea())
-            .safeAreaInset(edge: .bottom, spacing: 0) {
+            .overlay(alignment: .top) {
+                if !immersed && !controls.overlay {
+                    navigation.transition(barTransition(.top))
+                }
+            }
+            .overlay(alignment: .bottom) {
                 if !controls.overlay {
                     if immersed {
                         HStack {
@@ -131,7 +137,9 @@ struct ReadingView: View {
                         .font(.caption).foregroundStyle(.secondary).padding(.horizontal, 20)
                         .padding(.vertical, 6).background(background.opacity(0.96))
                         .allowsHitTesting(false)
-                    } else { tools.padding(.top, 6).background(background) }
+                    } else {
+                        tools.transition(barTransition(.bottom))
+                    }
                 }
             }
             .animation(reduceMotion ? nil : .easeInOut(duration: 0.2), value: immersed)
@@ -144,30 +152,8 @@ struct ReadingView: View {
             #if os(iOS)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar(.hidden, for: .tabBar)
-            .toolbar(immersed ? .hidden : .visible, for: .navigationBar)
-            .toolbarBackground(background, for: .navigationBar)
-            .toolbarBackground(.visible, for: .navigationBar)
-            .toolbarColorScheme(dark ? .dark : .light, for: .navigationBar)
+            .toolbar(.hidden, for: .navigationBar)
             #endif
-            .toolbar {
-                ToolbarItem(placement: .principal) {
-                    Menu {
-                        ForEach(controls.versions, id: \.self) { item in
-                            Button { controls.perform("version", value: item) } label: {
-                                let name = item == "卡片" ? "知识卡片" : item == "正文" ? "原文" : item
-                                if item == controls.version { Label(name, systemImage: "checkmark") }
-                                else { Text(name) }
-                            }
-                        }
-                    } label: {
-                        HStack(spacing: 6) {
-                            Text(version).font(.headline)
-                            if controls.versions.count > 1 { Image(systemName: "chevron.down").font(.caption.bold()) }
-                        }.foregroundStyle(.primary).frame(minHeight: 44)
-                    }.disabled(controls.versions.count < 2)
-                }
-                ToolbarItem(placement: .primaryAction) { more }
-            }
             .sheet(isPresented: $formatting) { settings }
             .sheet(isPresented: $editingSource) {
                 ReadingNoteEditor(api: api, doc: doc, library: library.library_id, editsSource: true) {
@@ -193,6 +179,38 @@ struct ReadingView: View {
             .alert("阅读提示", isPresented: Binding(get: { controls.error != nil }, set: { if !$0 { controls.error = nil } })) {
                 Button("好") { controls.error = nil }
             } message: { Text(controls.error ?? "") }
+    }
+
+    private func barTransition(_ edge: Edge) -> AnyTransition {
+        reduceMotion ? .identity : .move(edge: edge).combined(with: .opacity)
+    }
+
+    private var navigation: some View {
+        HStack {
+            Button { dismiss() } label: {
+                Image(systemName: "chevron.backward").font(.title3.weight(.medium))
+                    .frame(width: 44, height: 44)
+            }.accessibilityLabel("返回")
+            Spacer()
+            Menu {
+                ForEach(controls.versions, id: \.self) { item in
+                    Button { controls.perform("version", value: item) } label: {
+                        let name = item == "卡片" ? "知识卡片" : item == "正文" ? "原文" : item
+                        if item == controls.version { Label(name, systemImage: "checkmark") }
+                        else { Text(name) }
+                    }
+                }
+            } label: {
+                HStack(spacing: 6) {
+                    Text(version).font(.headline)
+                    if controls.versions.count > 1 { Image(systemName: "chevron.down").font(.caption.bold()) }
+                }.foregroundStyle(.primary).frame(minHeight: 44)
+            }.disabled(controls.versions.count < 2)
+            Spacer()
+            more.labelStyle(.iconOnly).frame(width: 44, height: 44)
+        }
+        .padding(.horizontal, 10).frame(height: 54)
+        .background(background.opacity(0.97))
     }
 
     private var tools: some View {
