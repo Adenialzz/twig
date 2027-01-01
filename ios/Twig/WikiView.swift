@@ -1,240 +1,256 @@
 import SwiftUI
-import WebKit
+
+let wikiAccent = Color(red: 0.04, green: 0.40, blue: 0.27)
+
+private enum Shortcut: String, CaseIterable, Identifiable {
+    case resources = "外部资料", articles = "专题文章", notes = "笔记"
+    case graph = "关系图谱", annotations = "批注与阅读笔记", offline = "离线阅读"
+    var id: String { rawValue }
+    var symbol: String {
+        switch self {
+        case .resources: "books.vertical"
+        case .articles: "doc.text"
+        case .notes: "square.and.pencil"
+        case .graph: "point.3.connected.trianglepath.dotted"
+        case .annotations: "underline"
+        case .offline: "arrow.down.circle"
+        }
+    }
+}
+
+private enum HomeSection: String, CaseIterable {
+    case reads = "最近阅读", updates = "最近更新", pending = "待整理", topics = "主题"
+}
 
 struct WikiView: View {
     let api: TwigClient
+    @Environment(\.colorScheme) private var scheme
     @State private var library: Library?
-    @State private var query = ""
-    @State private var hits: [SearchResult.Hit]?
-    @State private var error: String?
+    @State private var history: WikiHistory?
+    @State private var section = HomeSection.reads
+    @State private var expanded = false
+    @State private var shortcut: Shortcut?
+    @State private var topic: Library.Topic?
     @State private var selected: Article?
     @State private var writing = false
-    @State private var offline = false
+    @State private var collecting = false
+    @State private var query = ""
+    @State private var error: String?
+    @FocusState private var searching: Bool
+
+    private var accent: Color { scheme == .dark ? .mint : wikiAccent }
+    private var term: String { query.trimmingCharacters(in: .whitespacesAndNewlines) }
 
     var body: some View {
-        List {
-            Section {
-                Button("记一篇笔记", systemImage: "square.and.pencil") { writing = true }
-                    .disabled(library == nil)
-                Button("离线阅读", systemImage: "arrow.down.circle") { offline = true }
-            }
-            if let error { Text(error).foregroundStyle(.red) }
-            if let library {
-                if query.isEmpty {
-                    ForEach(library.documents) { doc in row(doc, library.summaries[doc.id]) }
-                } else if let hits {
-                    let docs = Dictionary(uniqueKeysWithValues: library.documents.map { ($0.id, $0) })
-                    if hits.isEmpty { Text("未找到相关资料") }
-                    ForEach(hits, id: \.doc_id) { hit in
-                        if let doc = docs[hit.doc_id] { row(doc, hit.snippet) }
+        ScrollView {
+            LazyVStack(spacing: 0) {
+                header
+                if let error { Text(error).foregroundStyle(.red).padding() }
+                if let library, let history {
+                    if term.isEmpty {
+                        tabs
+                        overview(library, history)
+                    } else {
+                        WikiResults(api: api, library: library, query: term) { selected = $0 }
                     }
-                } else if error == nil { ProgressView() }
-            } else if error == nil { ProgressView() }
+                } else if error == nil { ProgressView().padding() }
+            }.padding(.horizontal, 18)
         }
-        .searchable(text: $query, prompt: "搜索 Wiki")
+        .scrollDismissesKeyboard(.interactively)
+        .tint(accent)
         .task { await reload() }
         .refreshable { await reload() }
-        .task(id: query) {
-            hits = nil
-            guard !query.isEmpty else { return }
-            do {
-                try await Task.sleep(for: .milliseconds(280))
-                let results = try await api.search(query)
-                try Task.checkCancellation()
-                hits = results
-                error = nil
-            } catch { if !Task.isCancelled { self.error = error.localizedDescription } }
+        .sheet(item: $shortcut) { item in
+            switch item {
+            case .offline: OfflineView()
+            case .graph, .annotations:
+                WikiPage(api: api, title: item.rawValue, path: item == .graph ? "graph" : "annotations", history: history)
+            default:
+                if let library, let history {
+                    let type = item == .resources ? "external_resource" : item == .articles ? "article" : "user_note"
+                    WikiCategory(api: api, library: library, history: history, title: item.rawValue, type: type)
+                }
+            }
+        }
+        .sheet(item: $topic) { topic in
+            WikiPage(api: api, title: topic.name, path: "topic/" + topic.slug, history: history)
         }
         .sheet(item: $selected) { doc in
-            if let library { ReadingView(api: api, library: library, doc: doc) }
+            if let library, let history {
+                let suffix = term.isEmpty && section == .reads ? history.reads.first { $0.id == doc.id }?.suffix : nil
+                ReadingView(doc: doc, history: history, api: api, library: library, path: "doc/" + doc.id + (suffix ?? ""))
+            }
         }
-        .sheet(isPresented: $offline) { OfflineView() }
+        .sheet(isPresented: $collecting) { CollectLink(api: api) }
         .sheet(isPresented: $writing) {
             if let library {
                 NoteView(api: api, library: library.library_id) {
                     writing = false
                     query = ""
+                    section = .updates
                     Task { await reload() }
                 }
             }
         }
     }
 
-    private func row(_ doc: Article, _ summary: String?) -> some View {
-        Button { selected = doc } label: {
-            VStack(alignment: .leading, spacing: 6) {
-                Text(doc.title).font(.headline).foregroundStyle(.primary)
-                if let summary { Text(summary).font(.subheadline).foregroundStyle(.secondary).lineLimit(3) }
-            }.frame(maxWidth: .infinity, alignment: .leading).padding(.vertical, 4)
-        }.buttonStyle(.plain)
+    private var header: some View {
+        VStack(spacing: 10) {
+            HStack {
+                Text("Wiki").font(.largeTitle.bold()).accessibilityAddTraits(.isHeader)
+                Spacer()
+                Menu {
+                    Button("记一篇笔记", systemImage: "square.and.pencil") { writing = true }
+                    Button("收录外部资料", systemImage: "link") { collecting = true }
+                } label: {
+                    Image(systemName: "plus").font(.title2).frame(width: 44, height: 44)
+                }.accessibilityLabel("新建或收录").disabled(library == nil)
+            }
+            HStack(spacing: 0) {
+                ForEach(Shortcut.allCases) { item in
+                    if item == .graph { Divider().frame(height: 26) }
+                    Button { shortcut = item } label: {
+                        Image(systemName: item.symbol).font(.system(size: 21, weight: .medium))
+                            .frame(maxWidth: .infinity, minHeight: 44).contentShape(Rectangle())
+                    }
+                    .accessibilityLabel(item.rawValue)
+                    .contextMenu { Button(item.rawValue, systemImage: item.symbol) { shortcut = item } }
+                    .disabled(library == nil && item != .offline)
+                }
+            }
+            HStack(spacing: 8) {
+                Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
+                TextField("搜索资料", text: $query).focused($searching).submitLabel(.search)
+                    .autocorrectionDisabled().onSubmit { searching = false }
+                if !query.isEmpty {
+                    Button("清除搜索", systemImage: "xmark.circle.fill") { query = "" }
+                        .labelStyle(.iconOnly).foregroundStyle(.secondary)
+                }
+            }.padding(.horizontal, 12).frame(minHeight: 44)
+                .background(Color.secondary.opacity(0.13), in: RoundedRectangle(cornerRadius: 12))
+        }.padding(.top, 10).padding(.bottom, 15)
+    }
+
+    private var tabs: some View {
+        HStack(spacing: 0) {
+            ForEach(HomeSection.allCases, id: \.self) { item in
+                if item != .reads { Spacer(minLength: 4) }
+                Button {
+                    section = item
+                    expanded = false
+                } label: {
+                    Text(item.rawValue).font(.body.weight(item == section ? .semibold : .regular))
+                        .lineLimit(1).minimumScaleFactor(0.75).frame(minHeight: 44)
+                        .foregroundStyle(item == section ? accent : .primary)
+                        .overlay(alignment: .bottom) {
+                            if item == section { Capsule().fill(accent).frame(height: 3) }
+                        }
+                }.accessibilityAddTraits(item == section ? .isSelected : [])
+            }
+        }.overlay(alignment: .bottom) { Divider() }
+    }
+
+    @ViewBuilder private func overview(_ library: Library, _ history: WikiHistory) -> some View {
+        switch section {
+        case .reads:
+            let docs = Dictionary(uniqueKeysWithValues: library.documents.map { ($0.id, $0) })
+            let reads = history.reads.filter { docs[$0.id] != nil }
+            preview(reads, empty: "还没有阅读记录") { read in
+                if let doc = docs[read.id] {
+                    WikiRow(title: doc.title, symbol: read.view.isEmpty ? "square.on.square" : "doc.text") {
+                        selected = doc
+                    } detail: {
+                        Text(read.label)
+                        if let progress = read.progress { Text("·"); Text(progress).foregroundStyle(accent) }
+                        Text("·")
+                        TimelineView(.periodic(from: read.at, by: 60)) { context in
+                            Text(context.date.timeIntervalSince(read.at) < 60 ? "刚刚" :
+                                read.at.formatted(.relative(presentation: .numeric).locale(Locale(identifier: "zh_CN"))))
+                        }
+                    }
+                }
+            }
+        case .updates:
+            preview(library.documents.sorted(by: Article.latest), empty: "还没有资料") { doc in
+                WikiRow(title: doc.title) { selected = doc } detail: { Text(doc.dateLabel) }
+            }
+        case .pending:
+            let pending = library.documents.filter { !library.pendingReason($0).isEmpty }
+                .sorted { ($0.ingested_at ?? "") > ($1.ingested_at ?? "") }
+            preview(pending, empty: "笔记都已整理") { doc in
+                WikiRow(title: doc.title, symbol: "square.and.pencil") { selected = doc } detail: {
+                    Text(library.pendingReason(doc))
+                }
+            }
+        case .topics:
+            let counts = library.documents.flatMap { $0.topics ?? [] }.reduce(into: [String: Int]()) { $0[$1, default: 0] += 1 }
+            let topics = library.topics.sorted {
+                let a = counts[$0.slug, default: 0], b = counts[$1.slug, default: 0]
+                return a == b ? $0.name.localizedStandardCompare($1.name) == .orderedAscending : a > b
+            }
+            preview(topics, empty: "还没有主题") { item in
+                WikiRow(title: item.name, symbol: "folder") { topic = item } detail: {
+                    Text("\(counts[item.slug, default: 0]) 篇")
+                }
+            }
+        }
+    }
+
+    @ViewBuilder private func preview<Item: Identifiable, Row: View>(_ items: [Item], empty: String,
+                                                                    @ViewBuilder row: @escaping (Item) -> Row) -> some View {
+        if items.isEmpty { Text(empty).foregroundStyle(.secondary).padding(30) }
+        ForEach(items.prefix(expanded ? items.count : 5), content: row)
+        if items.count > 5 {
+            Button { expanded.toggle() } label: {
+                HStack {
+                    Text(expanded ? "收起" : "展开全部")
+                    Image(systemName: expanded ? "chevron.up" : "chevron.down").font(.subheadline)
+                }.padding(.vertical, 18)
+            }
+        }
     }
 
     private func reload() async {
         do {
             let data = try await api.library()
+            if library?.library_id != data.library_id {
+                let local = WikiHistory(host: api.origin, library: data)
+                history = local
+                section = local.reads.contains { read in data.documents.contains { $0.id == read.id } } ? .reads : .updates
+            }
             library = data
             error = nil
         } catch { if !Task.isCancelled { self.error = error.localizedDescription } }
     }
 }
 
-private struct NoteView: View {
-    let api: TwigClient
-    let library: String
-    let done: () -> Void
-    @Environment(\.dismiss) private var dismiss
-    @State private var title = ""
-    @State private var text = ""
-    @State private var error: String?
-    @State private var busy = false
-    @State private var pending: Note?
-
-    var body: some View {
-        NavigationStack {
-            VStack {
-                TextField("标题（可选）", text: $title).font(.headline)
-                Divider()
-                TextEditor(text: $text)
-                if let error { Text(error).foregroundStyle(.red) }
-            }
-            .padding().disabled(busy)
-            .navigationTitle("记一篇笔记")
-            .interactiveDismissDisabled(busy || !text.isEmpty)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("取消") { dismiss() }.disabled(busy) }
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("保存") {
-                        busy = true
-                        if pending?.title != title || pending?.content != text { pending = Note(title: title, content: text) }
-                        Task {
-                            defer { busy = false }
-                            do { _ = try await api.create(pending!, library: library); done() }
-                            catch { self.error = error.localizedDescription }
-                        }
-                    }.disabled(busy || text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-                }
-            }
-        }
+extension Library {
+    func pendingReason(_ doc: Article) -> String {
+        guard doc.doc_type == "user_note" else { return "" }
+        var reasons: [String] = []
+        if doc.topics?.isEmpty != false { reasons.append("未归主题") }
+        if summaries[doc.id]?.hasPrefix("正文预览（待整理）") == true { reasons.append("卡片待整理") }
+        return reasons.joined(separator: " · ")
     }
 }
 
-private struct ReadingView: View {
-    let api: TwigClient
-    let library: Library
-    let doc: Article
-    @Environment(\.dismiss) private var dismiss
-    @State private var result: String?
-    @State private var saving = false
+struct WikiRow<Detail: View>: View {
+    let title: String
+    var symbol = "doc.text"
+    let action: () -> Void
+    @ViewBuilder let detail: () -> Detail
     var body: some View {
-        NavigationStack {
-            VStack {
-                if let result { Text(result).font(.caption) }
-                Reader(api: api, doc: doc)
-            }.navigationTitle(doc.title)
-                .toolbar {
-                    ToolbarItem(placement: .cancellationAction) { Button("完成") { dismiss() } }
-                    ToolbarItem(placement: .primaryAction) {
-                        Button("保存离线副本", systemImage: "arrow.down.circle") {
-                            saving = true
-                            Task {
-                                defer { saving = false }
-                                do {
-                                    let copy = try await api.offlineCopy(doc, in: library)
-                                    try copy.save()
-                                    result = "已保存 Markdown 副本，退出登录后仍可阅读。"
-                                } catch { result = error.localizedDescription }
-                            }
-                        }.disabled(saving)
-                    }
+        Button(action: action) {
+            HStack(spacing: 12) {
+                Image(systemName: symbol).font(.title3).foregroundStyle(.secondary).frame(width: 24)
+                VStack(alignment: .leading, spacing: 5) {
+                    Text(title).font(.body.weight(.medium)).lineLimit(2).fixedSize(horizontal: false, vertical: true)
+                    HStack(spacing: 5, content: detail).font(.subheadline).foregroundStyle(.secondary)
                 }
-        }
-    }
-}
-
-#if os(iOS)
-private typealias ReaderRepresentable = UIViewRepresentable
-#else
-private typealias ReaderRepresentable = NSViewRepresentable
-#endif
-
-private struct Reader: ReaderRepresentable {
-    let api: TwigClient
-    let doc: Article
-
-    final class Navigation: NSObject, WKNavigationDelegate {
-        let origin: URL
-        init(_ origin: URL) { self.origin = origin }
-        func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction,
-                     decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
-            guard let url = action.request.url else { decisionHandler(.cancel); return }
-            let local = url.host == origin.host && url.scheme == origin.scheme && url.port == origin.port
-            let frame = action.targetFrame?.isMainFrame == false && url.scheme == "about"
-            decisionHandler(local || frame ? .allow : .cancel)
-        }
-    }
-    func makeCoordinator() -> Navigation { Navigation(api.origin) }
-    private func make(_ context: Context) -> WKWebView {
-        let config = WKWebViewConfiguration()
-        config.websiteDataStore = .nonPersistent()
-        let view = WKWebView(frame: .zero, configuration: config)
-        view.navigationDelegate = context.coordinator
-        Task { @MainActor in
-            for cookie in api.session.configuration.httpCookieStorage?.cookies(for: api.origin) ?? [] {
-                await config.websiteDataStore.httpCookieStore.setCookie(cookie)
-            }
-            view.load(URLRequest(url: api.origin.appending(path: "doc").appending(component: doc.id)))
-        }
-        return view
-    }
-    #if os(iOS)
-    func makeUIView(context: Context) -> WKWebView { make(context) }
-    func updateUIView(_ view: WKWebView, context: Context) {}
-    #else
-    func makeNSView(context: Context) -> WKWebView { make(context) }
-    func updateNSView(_ view: WKWebView, context: Context) {}
-    #endif
-}
-
-struct OfflineView: View {
-    @Environment(\.dismiss) private var dismiss
-    @State private var items: [SavedArticle] = []
-    @State private var error: String?
-    var body: some View {
-        NavigationStack {
-            List {
-                Text("仅保留手动保存的 Markdown 快照。离线副本不会同步更新，退出登录或撤销设备后仍保留在本机。")
-                    .font(.footnote).foregroundStyle(.secondary)
-                if let error { Text(error).foregroundStyle(.red) }
-                ForEach(items) { item in
-                    NavigationLink {
-                        ScrollView {
-                            VStack(alignment: .leading, spacing: 16) {
-                                Text(item.card).textSelection(.enabled)
-                                if let source = item.source {
-                                    Divider()
-                                    Text(source).textSelection(.enabled)
-                                }
-                            }.padding()
-                        }.navigationTitle(item.title)
-                    } label: {
-                        VStack(alignment: .leading) {
-                            Text(item.title)
-                            Text(item.host + " · " + item.date.formatted()).font(.caption)
-                        }
-                    }.swipeActions {
-                        Button("删除", role: .destructive) {
-                            do {
-                                try FileManager.default.removeItem(at: item.file)
-                                items.removeAll { $0.id == item.id }
-                            } catch { self.error = error.localizedDescription }
-                        }
-                    }
-                }
-            }.navigationTitle("离线阅读")
-                .toolbar { Button("完成") { dismiss() } }
-                .task {
-                    do { items = try SavedArticle.all() } catch { self.error = error.localizedDescription }
-                }
-        }
+                Spacer(minLength: 0)
+                Image(systemName: "chevron.right").font(.caption.weight(.semibold)).foregroundStyle(.tertiary)
+            }.padding(.vertical, 14).contentShape(Rectangle())
+        }.buttonStyle(.plain)
+        Divider()
     }
 }

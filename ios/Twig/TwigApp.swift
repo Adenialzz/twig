@@ -38,7 +38,9 @@ struct RootView: View {
                             Dashboard(state: state, search: filter)
                                 .searchable(text: $filter, prompt: "搜索项目或会话")
                                 .tabItem { Label("工作台", systemImage: "bubble.left.and.bubble.right") }.tag(1)
-                            WikiView(api: api).tabItem { Label("Wiki", systemImage: "book") }.tag(2)
+                            WikiView(api: api).tabItem { Label("Wiki", systemImage: "books.vertical") }.tag(2)
+                            Reader(api: api, path: "journal")
+                                .tabItem { Label("随笔", systemImage: "book") }.tag(3)
                             Form {
                                 LabeledContent("当前主机", value: api.origin.absoluteString)
                                 LabeledContent("连接状态", value: model.warning == nil ? "已连接" : "重新连接中")
@@ -59,14 +61,18 @@ struct RootView: View {
                                     }
                                 }
                             }.formStyle(.grouped)
-                                .tabItem { Label("设置", systemImage: "gearshape") }.tag(3)
+                                .tabItem { Label("设置", systemImage: "gearshape") }.tag(4)
                         }
+                        .tint(tab == 2 ? wikiAccent : .teal)
                         .sheet(isPresented: $model.creating) { NewChat(model: model, state: state) }
                     } else {
                         ProgressView("正在读取会话")
                     }
                 }
-                .navigationTitle(["任务中心", "工作台", "Wiki", "设置"][tab])
+                .navigationTitle(["任务中心", "工作台", "Wiki", "随笔", "设置"][tab])
+                #if os(iOS)
+                .toolbar(tab == 2 || tab == 3 ? .hidden : .visible, for: .navigationBar)
+                #endif
                 .navigationDestination(for: String.self) { id in ChatView(model: model, id: id) }
                 .toolbar {
                     if tab < 2 && model.snapshot != nil {

@@ -2,11 +2,19 @@ import Foundation
 
 struct Article: Decodable, Identifiable, Hashable {
     let doc_id, title, source, doc_type: String
-    let updated_at: String?
+    let updated_at, ingested_at, resource_type: String?
+    let topics, collections: [String]?
     var id: String { doc_id }
 }
 
 struct Library: Decodable {
+    struct Topic: Decodable, Identifiable {
+        let slug, description: String
+        var id: String { slug }
+        var name: String { String(description.prefix { $0 != "：" && $0 != ":" }) }
+    }
+    let topics: [Topic]
+    let default_library: Bool
     struct Snapshot: Decodable { let path: String }
     let library_id: String
     let documents: [Article]
@@ -59,8 +67,11 @@ extension TwigClient {
         return try JSONDecoder().decode(Library.self, from: data)
     }
 
-    func search(_ query: String) async throws -> [SearchResult.Hit] {
-        let url = origin.appending(path: "api/search").appending(queryItems: [.init(name: "q", value: query)])
+    func search(_ query: String, type: String = "", topic: String = "", collection: String = "") async throws -> [SearchResult.Hit] {
+        let url = origin.appending(path: "api/search").appending(queryItems: [
+            .init(name: "q", value: query), .init(name: "type", value: type),
+            .init(name: "topic", value: topic), .init(name: "collection", value: collection)
+        ])
         let (data, response) = try await session.data(from: url)
         try check(response, data)
         return try JSONDecoder().decode(SearchResult.self, from: data).results
