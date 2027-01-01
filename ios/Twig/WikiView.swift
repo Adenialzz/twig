@@ -1,7 +1,5 @@
 import SwiftUI
 
-let wikiAccent = Color(red: 0.04, green: 0.40, blue: 0.27)
-
 private enum Shortcut: String, CaseIterable, Identifiable {
     case resources = "外部资料", articles = "专题文章", notes = "笔记"
     case graph = "关系图谱", annotations = "批注与阅读笔记", offline = "离线阅读"
@@ -24,7 +22,6 @@ private enum HomeSection: String, CaseIterable {
 
 struct WikiView: View {
     let api: TwigClient
-    @Environment(\.colorScheme) private var scheme
     @State private var library: Library?
     @State private var history: WikiHistory?
     @State private var section = HomeSection.reads
@@ -37,26 +34,26 @@ struct WikiView: View {
     @State private var query = ""
     @State private var error: String?
 
-    private var accent: Color { scheme == .dark ? .mint : wikiAccent }
     private var term: String { query.trimmingCharacters(in: .whitespacesAndNewlines) }
 
     var body: some View {
         ScrollView {
             LazyVStack(spacing: 0) {
                 header
-                if let error { Text(error).foregroundStyle(.red).padding() }
-                if let library, let history {
-                    if term.isEmpty {
-                        tabs
-                        overview(library, history)
-                    } else {
-                        WikiResults(api: api, library: library, query: term) { selected = $0 }
-                    }
-                } else if error == nil { ProgressView().padding() }
-            }.padding(.horizontal, 18)
+                Group {
+                    if let error { Text(error).foregroundStyle(.red).padding() }
+                    if let library, let history {
+                        if term.isEmpty {
+                            tabs
+                            overview(library, history)
+                        } else {
+                            WikiResults(api: api, library: library, query: term) { selected = $0 }
+                        }
+                    } else if error == nil { ProgressView().padding() }
+                }.padding(.horizontal, 20)
+            }
         }
         .scrollDismissesKeyboard(.interactively)
-        .tint(accent)
         .navigationTitle("Wiki")
         #if os(iOS)
         .toolbar(.hidden, for: .navigationBar)
@@ -99,9 +96,7 @@ struct WikiView: View {
 
     private var header: some View {
         VStack(spacing: 10) {
-            HStack {
-                Text("Wiki").font(.largeTitle.bold()).accessibilityAddTraits(.isHeader)
-                Spacer()
+            TabHeading(title: "Wiki") {
                 Menu {
                     Button("记一篇笔记", systemImage: "square.and.pencil") { writing = true }
                     Button("收录外部资料", systemImage: "link") { collecting = true }
@@ -120,9 +115,9 @@ struct WikiView: View {
                     .contextMenu { Button(item.rawValue, systemImage: item.symbol) { shortcut = item } }
                     .disabled(library == nil && item != .offline)
                 }
-            }
-            WikiSearchField(query: $query)
-        }.padding(.top, 10).padding(.bottom, 15)
+            }.padding(.horizontal, 20)
+            WikiSearchField(query: $query).padding(.horizontal, 20)
+        }.padding(.bottom, 15)
     }
 
     private var tabs: some View {
@@ -135,9 +130,9 @@ struct WikiView: View {
                 } label: {
                     Text(item.rawValue).font(.body.weight(item == section ? .semibold : .regular))
                         .lineLimit(1).minimumScaleFactor(0.75).frame(minHeight: 44)
-                        .foregroundStyle(item == section ? accent : .primary)
+                        .foregroundStyle(item == section ? twigAccent : .primary)
                         .overlay(alignment: .bottom) {
-                            if item == section { Capsule().fill(accent).frame(height: 3) }
+                            if item == section { Capsule().fill(twigAccent).frame(height: 3) }
                         }
                 }.accessibilityAddTraits(item == section ? .isSelected : [])
             }
@@ -155,7 +150,7 @@ struct WikiView: View {
                         selected = doc
                     } detail: {
                         Text(read.label)
-                        if let progress = read.progress { Text("·"); Text(progress).foregroundStyle(accent) }
+                        if let progress = read.progress { Text("·"); Text(progress).foregroundStyle(twigAccent) }
                         Text("·")
                         TimelineView(.periodic(from: read.at, by: 60)) { context in
                             Text(context.date.timeIntervalSince(read.at) < 60 ? "刚刚" :

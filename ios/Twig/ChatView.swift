@@ -49,18 +49,19 @@ struct ChatView: View {
         }
         #if os(iOS)
         .navigationBarTitleDisplayMode(.inline)
+        .toolbar(.visible, for: .navigationBar)
         #endif
     }
 
     @ViewBuilder private func message(_ item: Message) -> some View {
         if item.type == "userMessage" {
             Text(item.body).textSelection(.enabled).padding(12)
-                .background(.teal.opacity(0.13), in: RoundedRectangle(cornerRadius: 16))
+                .background(twigAccent.opacity(0.13), in: RoundedRectangle(cornerRadius: 16))
                 .frame(maxWidth: .infinity, alignment: .trailing)
         } else if item.type == "agentMessage" || item.type == "plan" {
             VStack(alignment: .leading, spacing: 6) {
                 Label(item.type == "plan" ? "计划" : "Agent", systemImage: "leaf")
-                    .font(.caption.bold()).foregroundStyle(.teal)
+                    .font(.caption.bold()).foregroundStyle(twigAccent)
                 Text(item.body).textSelection(.enabled)
             }
         } else if let changes = item.changes, !changes.isEmpty {

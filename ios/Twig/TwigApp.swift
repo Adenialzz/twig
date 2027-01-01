@@ -1,12 +1,36 @@
 import SwiftUI
 
+let twigGreen = Color(red: 0.04, green: 0.40, blue: 0.27)
+let twigAccent = Color(uiColor: UIColor { traits in
+    traits.userInterfaceStyle == .dark ? .systemMint : UIColor(twigGreen)
+})
+
+struct TabHeading<Actions: View>: View {
+    let title: String
+    var detail: String? = nil
+    @ViewBuilder let actions: () -> Actions
+
+    var body: some View {
+        HStack {
+            HStack(alignment: .firstTextBaseline) {
+                Text(title).font(.largeTitle.bold()).accessibilityAddTraits(.isHeader)
+                if let detail { Text(detail).font(.subheadline).foregroundStyle(.secondary) }
+            }
+            Spacer()
+            actions()
+        }
+        .frame(minHeight: 44)
+        .padding(.horizontal, 20).padding(.top, 10)
+    }
+}
+
 @main
 struct TwigApp: App {
     #if os(iOS)
     @UIApplicationDelegateAdaptor(PushRegistration.self) private var push
     #endif
     var body: some Scene {
-        WindowGroup { RootView().tint(.teal) }
+        WindowGroup { RootView().tint(twigAccent) }
     }
 }
 
@@ -39,31 +63,8 @@ struct RootView: View {
                             .tabItem { Label("Wiki", systemImage: "books.vertical") }.tag(2)
                         JournalView(api: api)
                             .tabItem { Label("随笔", systemImage: "book") }.tag(3)
-                        NavigationStack {
-                            Form {
-                                LabeledContent("当前主机", value: api.origin.absoluteString)
-                                LabeledContent("连接状态", value: model.warning == nil ? "已连接" : "重新连接中")
-                                #if os(iOS)
-                                Button(push.enabled ? "关闭任务通知" : "开启任务通知") {
-                                    Task { await push.toggle(api) }
-                                }.disabled(push.busy)
-                                if !push.status.isEmpty { Text(push.status).font(.caption) }
-                                #endif
-                                Button("退出登录", role: .destructive) {
-                                    Task {
-                                        do {
-                                            try await api.logout()
-                                            self.model = Workspace()
-                                            filter = ""
-                                            tab = 0
-                                        } catch { model.warning = error.localizedDescription }
-                                    }
-                                }
-                            }.formStyle(.grouped)
-                            .navigationTitle("设置")
-                        }.tabItem { Label("设置", systemImage: "gearshape") }.tag(4)
+                        NavigationStack { settings(api) }.tabItem { Label("设置", systemImage: "gearshape") }.tag(4)
                     }
-                    .tint((tab == 2 || tab == 3) ? wikiAccent : .teal)
                     .sheet(isPresented: $model.creating) { NewChat(model: model, state: state) }
                 } else {
                     ProgressView("正在读取会话")
@@ -86,25 +87,68 @@ struct RootView: View {
     private func dashboard(_ state: Workbench, index: Int) -> some View {
         @Bindable var model = model
         return NavigationStack(path: tab == index ? $model.path : .constant([])) {
-            Group {
-                if index == 0 {
-                    Dashboard(state: state, search: nil)
-                } else {
-                    Dashboard(state: state, search: filter)
-                        .searchable(text: $filter, prompt: "搜索项目或会话")
+            VStack(spacing: 0) {
+                TabHeading(title: index == 0 ? "任务中心" : "工作台") {
+                    Button { model.creating = true } label: {
+                        Image(systemName: "square.and.pencil").font(.title2).frame(width: 44, height: 44)
+                    }.accessibilityLabel("新建会话")
                 }
+                if index == 1 {
+                    WikiSearchField(placeholder: "搜索项目或会话", query: $filter)
+                        .padding(.horizontal, 20).padding(.vertical, 12)
+                }
+                Dashboard(state: state, search: index == 0 ? nil : filter)
             }
-            .navigationTitle(index == 0 ? "任务中心" : "工作台")
+            .toolbar(.hidden, for: .navigationBar)
             .navigationDestination(for: String.self) { id in
                 ChatView(model: model, id: id)
                     #if os(iOS)
                     .toolbar(.hidden, for: .tabBar)
                     #endif
             }
-            .toolbar {
-                Button("新建会话", systemImage: "square.and.pencil") { model.creating = true }
-            }
         }
+    }
+
+    private func settings(_ api: TwigClient) -> some View {
+        VStack(spacing: 0) {
+            TabHeading(title: "设置") { EmptyView() }
+            List {
+                Section("连接") {
+                    LabeledContent("当前主机", value: api.origin.absoluteString)
+                    LabeledContent("连接状态") {
+                        HStack(spacing: 6) {
+                            Circle().frame(width: 7, height: 7)
+                            Text(model.warning == nil ? "已连接" : "重新连接中")
+                        }
+                        .font(.subheadline)
+                        .foregroundStyle(model.warning == nil ? twigAccent : .orange)
+                    }
+                }
+                #if os(iOS)
+                Section("通知") {
+                    Button(push.enabled ? "关闭任务通知" : "开启任务通知") {
+                        Task { await push.toggle(api) }
+                    }.disabled(push.busy)
+                    if !push.status.isEmpty { Text(push.status).font(.caption).foregroundStyle(.secondary) }
+                }
+                #endif
+                Section {
+                    Button("退出登录", role: .destructive) {
+                        Task {
+                            do {
+                                try await api.logout()
+                                model = Workspace()
+                                filter = ""
+                                tab = 0
+                            } catch { model.warning = error.localizedDescription }
+                        }
+                    }
+                }
+            }
+            .listStyle(.plain).listSectionSpacing(4)
+            .environment(\.defaultMinListRowHeight, 54)
+        }
+        .toolbar(.hidden, for: .navigationBar)
     }
 
     private struct WatchKey: Equatable {

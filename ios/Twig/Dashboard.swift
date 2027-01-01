@@ -21,10 +21,12 @@ struct Dashboard: View {
                 }
             } else {
                 group("需要你处理", "bubble.left.and.exclamationmark.bubble.right", .orange, state.waiting)
-                group("正在运行", "waveform", .teal, state.running)
+                group("正在运行", "waveform", twigAccent, state.running)
                 group("最近结束", "clock", .secondary, state.recent)
             }
         }
+        .listStyle(.plain).listSectionSpacing(4)
+        .scrollDismissesKeyboard(.immediately)
     }
 
     private func group(_ title: String, _ icon: String, _ color: Color, _ sessions: [Session]) -> some View {
@@ -36,7 +38,7 @@ struct Dashboard: View {
             HStack {
                 Label(title, systemImage: icon).foregroundStyle(color)
                 Spacer()
-                Text(String(sessions.count)).monospacedDigit()
+                Text(String(sessions.count)).monospacedDigit().foregroundStyle(.secondary)
             }
         }
     }
@@ -47,7 +49,7 @@ struct Dashboard: View {
                 VStack(alignment: .leading, spacing: 6) {
                     Text(session.title).font(.headline).lineLimit(2)
                     HStack {
-                        if session.unread == true { Circle().fill(.teal).frame(width: 7) }
+                        if session.unread == true { Circle().fill(twigAccent).frame(width: 7) }
                         if search == nil { Text(session.workspace).lineLimit(1) }
                         Text(session.archived == true ? "已归档" : session.status)
                         Spacer()

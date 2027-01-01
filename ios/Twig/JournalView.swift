@@ -92,13 +92,7 @@ struct JournalView: View {
     var body: some View {
         NavigationStack(path: $path) {
             VStack(spacing: 0) {
-                HStack(alignment: .firstTextBaseline) {
-                    Text("随笔").font(.largeTitle.bold())
-                    if let book, query.isEmpty {
-                        Text("\(Set(book.rows.map(\.id)).union(book.drafts.keys).count) 篇")
-                            .font(.subheadline).foregroundStyle(.secondary)
-                    }
-                    Spacer()
+                TabHeading(title: "随笔", detail: countLabel) {
                     if let book {
                         Menu {
                             Picker("排序", selection: Bindable(book).sort) {
@@ -108,7 +102,7 @@ struct JournalView: View {
                             Image(systemName: "arrow.up.arrow.down").font(.title3).frame(width: 44, height: 44)
                         }.accessibilityLabel("排序")
                     }
-                }.padding(.horizontal, 20).padding(.top, 10)
+                }
                 WikiSearchField(placeholder: "搜索随笔标题或正文", query: $query)
                     .padding(.horizontal, 20).padding(.vertical, 12)
                 if let error {
@@ -123,7 +117,7 @@ struct JournalView: View {
                             } label: {
                                 Image(systemName: "square.and.pencil").font(.title2)
                                     .foregroundStyle(.white).frame(width: 54, height: 54)
-                                    .background(wikiAccent, in: Circle()).shadow(color: .black.opacity(0.17), radius: 5, y: 3)
+                                    .background(twigGreen, in: Circle()).shadow(color: .black.opacity(0.17), radius: 5, y: 3)
                             }.accessibilityLabel("新建随笔").padding(.trailing, 20).padding(.bottom, 12)
                         }
                 } else {
@@ -148,6 +142,11 @@ struct JournalView: View {
             }
         }
         .toolbar(path.isEmpty ? .visible : .hidden, for: .tabBar)
+    }
+
+    private var countLabel: String? {
+        guard let book, query.isEmpty else { return nil }
+        return "\(Set(book.rows.map(\.id)).union(book.drafts.keys).count) 篇"
     }
 
     private func load() async {
@@ -227,7 +226,7 @@ private struct JournalList: View {
                         }.padding(.vertical, 2).contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
-                    .swipeActions { pin(row.id, pinned: pinned).tint(wikiAccent) }
+                    .swipeActions { pin(row.id, pinned: pinned).tint(twigGreen) }
                     .contextMenu { pin(row.id, pinned: pinned) }
                     .moveDisabled(book.sort != "手动排序" || !query.isEmpty)
                 }.onMove { from, to in
