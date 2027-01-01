@@ -31,6 +31,7 @@ it('retains edits across source and visual mode, including immediate DOM input',
 it('falls back before importing unsupported content and preserves the exact original',async()=>{
   const change=vi.fn();render(<Host change={change} initial={'公式 \\(x\\)'}/>);
   await waitFor(()=>expect((screen.getByLabelText('正文') as HTMLTextAreaElement).value).toBe('公式 \\(x\\)'));
+  expect(screen.getByRole('button',{name:'第 1 行'})).toBeTruthy();
   expect(screen.getByRole('status').textContent).toContain('源码');expect(change).not.toHaveBeenCalled();
 });
 
@@ -179,4 +180,36 @@ it('keeps 编辑提示 open when clicking inside cheatsheet and closes on outsid
   expect(details.open).toBe(true);
   fireEvent.pointerDown(document.body);
   expect(details.open).toBe(false);
+});
+
+it('locates misaligned sibling list items without editing source',async()=>{
+  const change=vi.fn(),initial='前言\n\n1. 第一项\n     - 甲\n  2. 第二项\n    - 乙\n  3. 第三项\n    - 丙';
+  render(<Host change={change} initial={initial}/>);
+  const second=await screen.findByRole('button',{name:'第 5 行'});
+  expect(screen.getByText('列表缩进可能影响排版')).toBeTruthy();
+  expect(screen.getByRole('status').textContent).toContain('删去行首 2 个空格');
+  const input=screen.getByLabelText('正文') as HTMLTextAreaElement;
+  fireEvent.click(second);
+  expect(document.activeElement).toBe(input);
+  expect(input.selectionStart).toBe(initial.indexOf('  2.'));
+  fireEvent.click(screen.getByRole('button',{name:'第 7 行'}));
+  expect(input.selectionStart).toBe(initial.indexOf('  3.'));
+  expect(input.value).toBe(initial);
+  expect(change).not.toHaveBeenCalled();
+  fireEvent.change(input,{target:{value:initial.replace(/^  (?=\d)/gm,'')}});
+  expect(screen.queryByText('第 5 行')).toBeNull();
+  fireEvent.click(screen.getByText('可视'));
+  await waitFor(()=>expect(screen.getByRole('textbox').getAttribute('contenteditable')).toBe('true'));
+});
+
+it('dismisses the syntax notice without changing the source or cursor',async()=>{
+  const change=vi.fn(),initial='前言\n\n1. 第一项\n     - 甲\n  2. 第二项\n    - 乙';
+  render(<Host change={change} initial={initial}/>);
+  fireEvent.click(await screen.findByRole('button',{name:'第 5 行'}));
+  fireEvent.click(screen.getByRole('button',{name:'关闭语法提示'}));
+  expect(screen.queryByRole('status')).toBeNull();
+  const input=screen.getByLabelText('正文') as HTMLTextAreaElement;
+  expect(input.value).toBe(initial);
+  expect(input.selectionStart).toBe(initial.indexOf('  2.'));
+  expect(change).not.toHaveBeenCalled();
 });

@@ -1,10 +1,16 @@
 import {describe,expect,it,vi} from 'vitest';
 import {fireEvent,render,within} from '@testing-library/react';
-import {Markdown,renderMarkdown} from './Markdown';
+import {Markdown,readingDifference,renderMarkdown} from './Markdown';
 import {markdownExcerpt} from './excerpt';
 import {library} from './testFixtures';
 
 describe('Markdown rendering',()=>{
+  it('locates the first changed paragraph and ignores list markers in code',()=>{
+    const prefix='~~~md\n1. 示例\n  2. 示例\n~~~\n\n';
+    const issue=readingDifference(prefix+'**文字**',prefix+'文字');
+    expect(issue.lines).toEqual([6]);
+    expect(issue.message).toContain('检查附近');
+  });
   it('pairs adjacent Chinese bold phrases with parenthesized labels',()=>{
     const {html}=renderMarkdown('在**白盒（white-box）**环境和**黑盒（black-box）**环境','source.md',library,{},'http://localhost');
     expect(html).toContain('在<strong>白盒（white-box）</strong>环境和<strong>黑盒（black-box）</strong>环境');

@@ -202,6 +202,14 @@ it.each(['$x\ny$'])('keeps unsupported inline formula source unchanged: %s',asyn
   expect(instance.reason).toContain('行内公式');expect(instance.read()).toBe(source);expect(options.onChange).not.toHaveBeenCalled();
 });
 
+it('locates a formula next to a digit after a fenced example',async()=>{
+  const source='~~~md\n1. 示例\n  2. 示例\n~~~\n\n2$x$';
+  const {instance,options}=await setup(source);
+  expect(instance.reason).toContain('数字');
+  expect(instance.fallbackLines).toEqual([6]);
+  expect(options.onChange).not.toHaveBeenCalled();
+});
+
 it.each(['2$x$','$x$2'])('falls back before displaying an inline formula next to a digit: %s',async source=>{
   const {instance}=await setup(source);expect(instance.reason).toContain('源码');expect(instance.read()).toBe(source);
 });

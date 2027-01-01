@@ -194,6 +194,10 @@ export function markdownFormulas(source:string){
 // Independent reading semantics for the editor's import check. Paragraph spacing,
 // list markers and table padding may normalize; content and formatting may not.
 export function markdownSemantics(text:string){
+  return JSON.stringify(readingParts(markdown.parse(text,{})));
+}
+function readingParts(tokens:ReturnType<typeof markdown.parse>,lines?:number[]){
+  let line=1,pendingLine=1;
   const result:unknown[]=[];
   let pending='';
   const flush=(beforeDisplay=false)=>{
@@ -201,16 +205,19 @@ export function markdownSemantics(text:string){
     if(beforeDisplay)value=value.trimEnd();
     const previous=result.at(-1) as unknown[]|undefined;
     if(previous?.[0]==='math'&&previous[1]==='display')value=value.trimStart();
-    if(value)result.push(['text',value]);pending='';
+    if(value){lines?.push(pendingLine);result.push(['text',value]);}pending='';
   };
   const visit=(tokens:ReturnType<typeof markdown.parse>)=>{
     for(const token of tokens){
+      if(token.map)line=token.map[0]+1;
+      if(!pending)pendingLine=line;
       if(token.type==='inline'){visit(token.children||[]);continue;}
       if(token.type==='text'){pending+=token.content;continue;}
       if(token.type==='softbreak'){pending+=' ';continue;}
       if(['paragraph_open','paragraph_close','thead_open','thead_close','tbody_open','tbody_close'].includes(token.type))continue;
       const display=token.type.includes('block')||token.type==='math_inline_double';
       flush(token.type.startsWith('math_')&&display);
+      lines?.push(line);
       if(token.type.startsWith('math_'))result.push(['math',display?'display':'inline',token.content,token.type.endsWith('_eqno')?token.info:'']);
       else if(token.type==='image')result.push(['image',token.attrGet('src'),token.content,token.attrGet('title')||'']);
       else if(token.type==='fence'||token.type==='code_block')result.push(['code',token.info,token.content]);
@@ -220,7 +227,35 @@ export function markdownSemantics(text:string){
       }
     }
   };
-  visit(markdown.parse(text,{}));flush();return JSON.stringify(result);
+  visit(tokens);flush();return result;
+}
+
+// Only diagnose indentation when aligning actual sibling markers resolves the entire difference.
+export function readingDifference(source:string,serialized:string){
+  const tokens=markdown.parse(source,{}),rows=source.split('\n');
+  const changes:number[]=[],widths=new Set<number>();
+  let indent=0;
+  for(const token of tokens){
+    if(!token.map)continue;
+    const start=token.map[0],row=rows[start];
+    if(token.level===0&&(token.type==='ordered_list_open'||token.type==='bullet_list_open'))
+      indent=row.length-row.trimStart().length;
+    if(token.type!=='list_item_open'||token.level!==1)continue;
+    const spaces=row.match(/^ +(?=(?:\d+[.)]|[-+*])\s)/)?.[0].length;
+    if(spaces&&spaces>indent){
+      rows[start]=row.slice(spaces-indent);
+      changes.push(start+1);widths.add(spaces-indent);
+    }
+  }
+  const after=readingParts(markdown.parse(serialized,{}));
+  if(changes.length&&markdownSemantics(rows.join('\n'))===JSON.stringify(after)){
+    const extra=widths.size===1?`${[...widths][0]} 个`:'多余的';
+    return {lines:changes,message:`列表缩进可能影响排版\n请删去行首 ${extra}空格，与同级首项对齐。`};
+  }
+  const lines:number[]=[];
+  const before=readingParts(tokens,lines);
+  const index=before.findIndex((part,i)=>JSON.stringify(part)!==JSON.stringify(after[i]));
+  return {lines:lines.length?[lines[index<0?lines.length-1:index]]:[],message:'可视编辑可能改变这段内容的显示效果\n请检查附近的 Markdown 标记。'};
 }
 const slug = (text: string) => text.toLowerCase().trim().replace(/[^\p{L}\p{N}\s_-]/gu,'').replace(/\s/g,'-');
 function decode(value: string) {

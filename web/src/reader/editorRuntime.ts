@@ -14,9 +14,9 @@ import {wrapInList,liftListItem} from '@milkdown/kit/prose/schema-list';
 import {$prose} from '@milkdown/kit/utils';
 import {inPlaceEditor} from './editorInPlace';
 import {markdownTyping,finishMarkdown} from './editorText';
-import {syntaxEditor,sourceModeReason} from './editorSyntax';
+import {syntaxEditor,sourceModeReason,adjacentFormulaLines} from './editorSyntax';
 import {mathView,codeView,imageView,listItemView,resourceURL} from './editorViews';
-import {markdownSemantics,markdownFormulas,isInlineFormula} from '../Markdown';
+import {readingDifference,markdownSemantics,markdownFormulas,isInlineFormula} from '../Markdown';
 
 export type ToolbarState={
   block:string;bold:boolean;italic:boolean;strike:boolean;inlineCode:boolean;
@@ -88,6 +88,7 @@ export async function createEditor(root:HTMLElement,initial:EditorOptions){
     if(value===undefined){value=plainParagraphs(doc)??editor.action(ctx=>ctx.get(serializerCtx)(doc));serialized.set(doc,value);}
     return value;
   };
+  const formulaMismatch='公式与周围正文无法一致预览。行内公式与数字之间请留空格，或将数字写进公式。';
   function documentError(doc:ProseNode,previous:ProseNode){
     const value=serialize(doc);
     if(options.maxLength&&value.length>options.maxLength&&value.length>serialize(previous).length)
@@ -117,7 +118,7 @@ export async function createEditor(root:HTMLElement,initial:EditorOptions){
       if(node.type.name==='math_inline'||node.type.name==='math_block')formulas.push({value:node.attrs.value.trim(),display:node.type.name==='math_block'||!!node.attrs.display});
     });
     if(!error&&formulas.length&&JSON.stringify(formulas)!==JSON.stringify(markdownFormulas(value)))
-      error='公式与周围正文无法一致预览。行内公式与数字之间请留空格，或将数字写进公式。';
+      error=formulaMismatch;
     checkedDocuments.set(doc,error);return error;
   }
   const guard=$prose(()=>new Plugin({
@@ -189,13 +190,22 @@ export async function createEditor(root:HTMLElement,initial:EditorOptions){
     .use(markdownTyping(parseEditable,serialize,inlineEditor.active));
   await editor.create();
   const view=editor.action(ctx=>ctx.get(editorViewCtx));
+  let fallbackLines:number[]=[];
   function setValue(value:string){
+    fallbackLines=[];
     if(active&&value===raw)return '';
-    const reason=editor.action(ctx=>sourceModeReason(ctx,value));
+    const reason=editor.action(ctx=>sourceModeReason(ctx,value,fallbackLines));
     if(reason)return reason;
     const doc=editor.action(ctx=>ctx.get(parserCtx)(value));doc.check();
-    if(markdownSemantics(value)!==markdownSemantics(serialize(doc)))return incompatibleSyntax;
-    const error=documentError(doc,doc);if(error)return `${error} 请使用源码编辑。`;
+    const serializedValue=serialize(doc);
+    if(markdownSemantics(value)!==markdownSemantics(serializedValue)){
+      const difference=readingDifference(value,serializedValue);
+      fallbackLines=difference.lines;
+      return difference.message;
+    }
+    const error=documentError(doc,doc);
+    if(error===formulaMismatch)fallbackLines=editor.action(ctx=>adjacentFormulaLines(ctx,value));
+    if(error)return `${error} 请使用源码编辑。`;
     inlineEditor.cancelEdit();
     active=false;
     view.updateState(EditorState.create({doc,schema:view.state.schema,plugins:view.state.plugins}));
@@ -264,7 +274,7 @@ export async function createEditor(root:HTMLElement,initial:EditorOptions){
       }
     });view.focus();
   }
-  return {reason,view,run,setValue,insertInPlace:inlineEditor.insert,cancelEdit:inlineEditor.cancelEdit,
+  return {reason,get fallbackLines(){return fallbackLines;},view,run,setValue,insertInPlace:inlineEditor.insert,cancelEdit:inlineEditor.cancelEdit,
     state:()=>computeToolbarState(view.state,hasEdited),
     tableElement(){
       if(!isInTable(view.state))return null;

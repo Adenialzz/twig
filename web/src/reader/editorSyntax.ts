@@ -110,13 +110,23 @@ function walk(node:Root|RootContent, visit:(node:Root|RootContent)=>void){
   if('children' in node&&node.children)for(const child of node.children)walk(child as RootContent,visit);
 }
 
+export function adjacentFormulaLines(ctx:Ctx,source:string){
+  const lines=new Set<number>();
+  walk(ctx.get(remarkCtx).parse(source) as Root,node=>{
+    if(node.type!=='inlineMath'||!node.position)return;
+    const {start,end}=node.position;
+    if(/\d/.test(source[(start.offset??0)-1])||/\d/.test(source[end.offset??source.length]))lines.add(start.line);
+  });
+  return [...lines];
+}
+
 /** Check the original syntax before conversion; code and literal HTML are opaque. */
-export function sourceModeReason(ctx:Ctx,source:string):string {
+export function sourceModeReason(ctx:Ctx,source:string,lines?:number[]):string {
   const tree=ctx.get(remarkCtx).parse(source) as Root;
   let reason='';
   walk(tree,node=>{
     if(reason)return;
-    if(node.type==='footnoteDefinition'||node.type==='footnoteReference')reason='脚注暂不支持可视编辑';
+    if(node.type==='footnoteDefinition'||node.type==='footnoteReference')reason='脚注暂不支持可视编辑，请使用源码编辑';
     if(node.type==='text'){
       const raw=source.slice(node.position?.start.offset,node.position?.end.offset);
       if(/(?<!\\)(?:\\\(|\\\[|\\begin\{)/.test(raw)&&(raw.includes('\\begin{')||markdownFormulas(raw).length))reason='此文包含括号公式或裸 TeX 环境，请使用源码编辑';
@@ -125,6 +135,7 @@ export function sourceModeReason(ctx:Ctx,source:string):string {
     if(node.type==='math'&&node.meta)reason='带附加标记的公式块请使用源码编辑';
     if(node.type==='inlineMath'&&!isInlineFormula(source.slice(node.position?.start.offset,node.position?.end.offset)))
       reason='此文包含预览不支持的行内公式格式，请使用源码编辑';
+    if(reason&&node.position)lines?.push(node.position.start.line);
   });
   return reason;
 }

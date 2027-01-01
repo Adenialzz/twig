@@ -33,7 +33,7 @@ export function MarkdownEditor({ref,value,onChange,label,placeholder,path,librar
   const [mode,setMode]=useState<'visual'|'source'>(()=>localStorage.getItem('wiki.editorMode')==='source'?'source':'visual');
   const [split,setSplit]=useState(()=>localStorage.getItem(splitStorageKey)==='1');
   const [canSplit,setCanSplit]=useState(false);
-  const [notice,setNotice]=useState('');
+  const [notice,setNotice]=useState<string|{message:string;lines:number[];source:string}>('');
   const [copied,setCopied]=useState(false);
   const [visualReady,setVisualReady]=useState(false);
   const [activeHeading,setActiveHeading]=useState(-1);
@@ -207,15 +207,25 @@ export function MarkdownEditor({ref,value,onChange,label,placeholder,path,librar
       if(el&&pane)scrollTo(pane.scrollTop+(el.getBoundingClientRect().top-safeTop));
       return;
     }
+    jumpToSource(heading.offset);
+  }
+  function jumpToSource(offset:number){
     const el=source.current;
     if(!el)return;
+    const pane=scrollPane.current??document.scrollingElement;
     el.focus({preventScroll:true});
-    el.setSelectionRange(heading.offset,heading.offset);
+    el.setSelectionRange(offset,offset);
     if(pane){
-      const offsetTop=measureTextareaOffsetTop(el,heading.offset);
+      const offsetTop=measureTextareaOffsetTop(el,offset);
       const viewportTop=el.getBoundingClientRect().top+offsetTop;
-      scrollTo(pane.scrollTop+(viewportTop-safeTop));
+      pane.scrollTo?.({top:Math.max(0,pane.scrollTop+viewportTop-safeTopInViewport()),behavior:'smooth'});
     }
+  }
+  function jumpToLine(line:number){
+    const text=source.current?.value??'';
+    let offset=0;
+    for(let i=1;i<line;i++)offset=text.indexOf('\n',offset)+1;
+    jumpToSource(offset);
   }
   const tocItems=headings.map(h=>{
     const depth=Math.min(4,h.level-minLevel);
@@ -225,6 +235,8 @@ export function MarkdownEditor({ref,value,onChange,label,placeholder,path,librar
   const countText=maxLength?`${value.length.toLocaleString()} / ${maxLength.toLocaleString()} 字`:`${value.length.toLocaleString()} 字`;
   const atLimit=!!maxLength&&value.length>=maxLength;
   const nearLimit=!!maxLength&&!atLimit&&value.length>=maxLength*0.9;
+  const issue=typeof notice==='object'&&notice.source===value?notice:null;
+  const [issueTitle,advice]=issue?.message.split('\n')??[];
   const sourceField=<label className="editor-source"><span className="editor-sr-only">{label}</span><textarea ref={source} aria-label={label} rows={1} maxLength={maxLength} value={value}
     onKeyDown={event=>handleSourceKeyDown(event,next=>{editedInMode.current=true;onChange(next);})}
     onChange={event=>{editedInMode.current=true;onChange(event.target.value);}} placeholder={placeholder}/></label>;
@@ -267,15 +279,26 @@ export function MarkdownEditor({ref,value,onChange,label,placeholder,path,librar
           </details>
         </div>
       </header>
+      {issue&&<div className="editor-diagnostic" role="status">
+        <Icon name="alert" size={16}/>
+        <div>
+          <div className="diagnostic-title">
+            <strong>{issueTitle}</strong>
+            {issue.lines.map(line=><button key={line} type="button" title="定位到源码" onClick={()=>jumpToLine(line)}>第 {line} 行</button>)}
+          </div>
+          {advice&&<p>{advice}</p>}
+        </div>
+        <button type="button" aria-label="关闭语法提示" onClick={()=>setNotice('')}><Icon name="close" size={15}/></button>
+      </div>}
     </div>
     <div ref={bodyPane} className="editor-scroll-body">
       <div className="editor-canvas">
         {bodyHeader}
-        {notice&&<p className="editor-note" role="status">{notice}</p>}
+        {typeof notice==='string'&&notice&&<p className="editor-note" role="status">{notice}</p>}
         <fieldset className="editor-content" disabled={disabled}>
           {preview&&library?<div className="editor-preview"><Markdown text={value} path={path} library={library} route={{doc:docId}}/>{!value.trim()&&<p className="editor-empty">暂无内容</p>}</div>:
             mode==='visual'?<Suspense fallback={<p role="status">正在加载可视编辑器…</p>}><MilkdownEditor ref={visual} toolbarTarget={toolbarTarget} compact={compact} value={value} onChange={onChange} label={label} placeholder={placeholder}
-              path={path} disabled={disabled} maxLength={maxLength} onPendingChange={onPendingChange} onEdited={edited=>{if(edited)editedInMode.current=true;}} onNotice={setNotice} onReady={ready=>{setVisualReady(ready);if(ready&&pendingFocus.current){const target=pendingFocus.current;pendingFocus.current=false;visual.current?.focus(target);}}} onFallback={reason=>{setVisualReady(false);setNotice(reason);setMode('source');}}/></Suspense>:
+              path={path} disabled={disabled} maxLength={maxLength} onPendingChange={onPendingChange} onEdited={edited=>{if(edited)editedInMode.current=true;}} onNotice={setNotice} onReady={ready=>{setVisualReady(ready);if(ready&&pendingFocus.current){const target=pendingFocus.current;pendingFocus.current=false;visual.current?.focus(target);}}} onFallback={(message,lines)=>{setVisualReady(false);setNotice(lines?.length?{message,lines,source:value}:message);setMode('source');}}/></Suspense>:
             splitActive?<div className="editor-split">{sourceField}<div className="editor-preview editor-split-preview" aria-label="实时预览"><Markdown text={value} path={path} library={library!} route={{doc:docId}}/>{!value.trim()&&<p className="editor-empty">暂无内容</p>}</div></div>:
             sourceField}
         </fieldset>

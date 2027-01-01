@@ -26,7 +26,7 @@ const emptyToolbar:ToolbarState={
   canUndo:false,canRedo:false,hasEdited:false,
 };
 
-export function MilkdownEditor({ref,onFallback,onPendingChange,onReady,onEdited,toolbarTarget,compact=false,...options}:EditorOptions&{ref?:Ref<MarkdownEditorHandle>;onFallback:(reason:string)=>void;onPendingChange?:(pending:boolean)=>void;onReady?:(ready:boolean)=>void;onEdited?:(edited:boolean)=>void;toolbarTarget?:HTMLElement|null;compact?:boolean}){
+export function MilkdownEditor({ref,onFallback,onPendingChange,onReady,onEdited,toolbarTarget,compact=false,...options}:EditorOptions&{ref?:Ref<MarkdownEditorHandle>;onFallback:(reason:string,lines?:number[])=>void;onPendingChange?:(pending:boolean)=>void;onReady?:(ready:boolean)=>void;onEdited?:(edited:boolean)=>void;toolbarTarget?:HTMLElement|null;compact?:boolean}){
   const root=useRef<HTMLDivElement>(null),runtime=useRef<EditorRuntime|null>(null);
   const menu=useRef<HTMLDetailsElement>(null),tableBar=useRef<HTMLDivElement>(null);
   const [toolbarState,setToolbarState]=useState<ToolbarState>(emptyToolbar);
@@ -52,7 +52,7 @@ export function MilkdownEditor({ref,onFallback,onPendingChange,onReady,onEdited,
       if(cancelled){await instance.destroy();return;}
       runtime.current=instance;
       const reason=instance.reason||instance.setValue(latest.current.value);
-      if(reason){fallback.current(reason);return;}
+      if(reason){fallback.current(reason,instance.fallbackLines);return;}
       instance.update(latest.current);
       syncState(instance.state());
       const dom=instance.view.dom;
@@ -71,7 +71,7 @@ export function MilkdownEditor({ref,onFallback,onPendingChange,onReady,onEdited,
   useEffect(()=>{
     const instance=runtime.current;if(!instance)return;
     instance.update(latest.current);
-    const reason=instance.setValue(options.value);if(reason)onFallback(reason);
+    const reason=instance.setValue(options.value);if(reason)onFallback(reason,instance.fallbackLines);
   },[options.value,options.disabled,options.path,options.maxLength]);
   useEffect(()=>{
     const dismiss=(event:PointerEvent)=>{if(!menu.current?.contains(event.target as Node))menu.current?.removeAttribute('open');};
