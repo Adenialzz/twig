@@ -58,6 +58,8 @@ it('handles back button cleanly for clean and dirty journal edits and toggles li
   const confirm=vi.spyOn(window,'confirm').mockReturnValue(false);
 
   render(<Journal id="11111111-1111-1111-1111-111111111111" library={library} newEntry={false}/>);
+  await screen.findByLabelText('随笔正文');
+  fireEvent.click(screen.getByRole('button',{name:'完成'}));
   await screen.findByRole('heading',{name:'已有随笔',level:1});
   expect(screen.getByRole('region',{name:'随笔列表'})).toBeTruthy();
 
@@ -114,17 +116,16 @@ it('keeps scroll position in the journal editor across autosave and restores sav
   });
   vi.stubGlobal('fetch',fetch);
 
-  render(<Journal id={id} library={library} newEntry={false}/>);
-  await screen.findByRole('heading',{name:'长随笔',level:1});
-  const readerPane=screen.getByRole('region',{name:'随笔阅读区域'});
-  const readerScrollTo=vi.fn();
-  readerPane.scrollTo=readerScrollTo as typeof readerPane.scrollTo;
   const protoScrollTo=vi.fn(function(this:Element,arg?:ScrollToOptions|number){
     if(typeof arg==='object'&&arg&&typeof arg.top==='number')this.scrollTop=arg.top;
   });
   Element.prototype.scrollTo=protoScrollTo as typeof Element.prototype.scrollTo;
+  render(<Journal id={id} library={library} newEntry={false}/>);
+  await screen.findByLabelText('随笔正文');
+  const readerPane=screen.getByRole('region',{name:'随笔阅读区域'});
+  const readerScrollTo=vi.fn();
+  readerPane.scrollTo=readerScrollTo as typeof readerPane.scrollTo;
 
-  fireEvent.click(screen.getByRole('button',{name:'编辑随笔'}));
   const body=screen.getByLabelText('随笔正文') as HTMLTextAreaElement;
   const scrollBody=document.querySelector('.editor-scroll-body') as HTMLDivElement;
   expect(scrollBody.scrollTop).toBe(360);
@@ -147,6 +148,11 @@ it('sorts journal titles and searches only journal entries',async()=>{
   await list.findByText('B');
   fireEvent.click(list.getByText('标题排序'));
   expect(list.getAllByRole('heading',{level:3}).map(el=>el.textContent)).toEqual(['A','B']);
+  fireEvent.click(list.getByText('手动排序'));
+  fireEvent.click(list.getAllByRole('button',{name:'下移'})[0]);
+  expect(list.getAllByRole('heading',{level:3}).map(el=>el.textContent)).toEqual(['A','B']);
+  fireEvent.click(list.getByRole('button',{name:'置顶 B'}));
+  expect(list.getAllByRole('heading',{level:3}).map(el=>el.textContent)).toEqual(['B','A']);
   const input=list.getByRole('searchbox',{name:'搜索随笔'});
   fireEvent.change(input,{target:{value:'park'}});
   fireEvent.keyDown(input,{key:'Enter'});

@@ -42,7 +42,7 @@ export function ListHeader({title,count,query,onSearch,journal,filters,filtered,
   const options=[
     ...(!journal&&query?.trim()?[['relevance','相关度']]:[]),
     ['updated','最近更新'],
-    ...(!journal?[['recent','最近收录']]:[]),
+    ...(journal?[['manual','手动排序']]:[['recent','最近收录']]),
     ['title','标题排序'],
   ];
   const collapse=journal?'收起随笔列表':'收起资料列表';

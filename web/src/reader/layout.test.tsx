@@ -136,7 +136,7 @@ it('separates a single desktop tab from the reading bar and puts workspace actio
     ?Response.json([]):new Response('# 测试正文')));
   const {container}=render(<App initial={{...library,requires_login:true}}/>);
   expect(container.querySelector('.module-bar')).toBeNull();
-  expect(screen.getByRole('link',{name:'工作台'}).closest('.rail-footer')).toBeTruthy();
+  expect(screen.getByRole('link',{name:'工作台'}).closest('.module-rail')).toBeTruthy();
   expect(screen.getByRole('button',{name:'退出登录'}).closest('form')?.getAttribute('action')).toBe('/logout');
   const tab=()=>screen.getByRole('tablist',{name:'打开的资料'});
   expect(tab().closest('.reader-bar')).toBeNull();

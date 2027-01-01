@@ -3,7 +3,7 @@ import {SessionRow} from './SessionRow';
 import {ProjectDialog} from './ProjectDialog';
 import {FileViewerPane,type ChangedFileItem} from './FileViewerPane';
 import {Icon,BrandMark} from '../Icon';
-import {useCallback,useEffect,useLayoutEffect,useMemo,useRef,useState,type ReactNode} from 'react';
+import {useCallback,useEffect,useLayoutEffect,useMemo,useRef,useState} from 'react';
 import {api,errorMessage} from '../api';
 import {href,navigate} from '../route';
 import {Messages} from './Messages';
@@ -18,9 +18,9 @@ const names={codex:'Codex',dsh:'DeepSeek Harness',agy:'Antigravity'};
 const shortNames={codex:'Codex',dsh:'DSH',agy:'AGY'};
 const statuses={running:'正在执行',waiting:'等待你的回复',verifying:'正在检查本轮改动',completed:'本轮完成',interrupted:'已停止',failed:'执行失败'};
 
-export function AgentPage({onDeleted,onProject,library,route,draft,onDraft,onAccepted,refresh,wikiLink,headerActions}: {
+export function AgentPage({onDeleted,onProject,library,route,draft,onDraft,onAccepted,refresh}: {
   library:Library;route:Route;draft:Draft;onDraft:(change:Partial<Draft>)=>void;onAccepted:(threadId:string,pending:PendingMessage)=>void;refresh:()=>Promise<void>;
-  onDeleted:(id:string)=>void;onProject:(name:string)=>void;wikiLink:ReactNode;headerActions?:ReactNode;
+  onDeleted:(id:string)=>void;onProject:(name:string)=>void;
 }) {
   const threadId=route.thread;
   const saved=localStorage.getItem('wiki.runtime');
@@ -245,13 +245,10 @@ export function AgentPage({onDeleted,onProject,library,route,draft,onDraft,onAcc
   const statusText=(ready?(codex?'已连接':'已安装'):!data?'正在加载…':codex?data.connection_error||'正在连接…':'未安装')
     +(record?.archived?' · 已归档，发送消息后自动恢复':record?' · '+statuses[record.state]:'');
 
-  const linkInHeader=isMobile?!historyOpen:sidebarCollapsed;
-
   return <div className={'agent-view'+(sidebarCollapsed?' sidebar-collapsed':'')+(filesOpen?' files-open':'')}>
     {historyOpen&&<button className="agent-history-backdrop" aria-label="关闭会话历史" onClick={()=>setHistoryOpen(false)}/>}
     <aside id="agent-history" className={'agent-history'+(historyOpen?' open':'')}>
       <div className="agent-sidebar-top">
-        {!linkInHeader&&wikiLink}
         <a className="agent-new-session" href={href({page:'agent'})} onClick={event=>{
           if(!threadId&&pendingBusy){event.preventDefault();return;}
           setHistoryOpen(false);
@@ -296,7 +293,6 @@ export function AgentPage({onDeleted,onProject,library,route,draft,onDraft,onAcc
     <section className={'agent-main'+(welcome?' is-new':'')} aria-label="Agent 对话">
       <header className="agent-header">
         <div className="agent-header-left">
-          {linkInHeader&&wikiLink}
           <button type="button" className="agent-sidebar-toggle" aria-label={sidebarCollapsed?'展开侧边栏':'收起侧边栏'} title={(sidebarCollapsed?'展开侧边栏':'收起侧边栏')+' ([)'} aria-expanded={!sidebarCollapsed} aria-controls="agent-history" onClick={()=>setSidebarCollapsed(value=>!value)}>
             <Icon name="sidebar" size={16}/>
           </button>
@@ -324,7 +320,6 @@ export function AgentPage({onDeleted,onProject,library,route,draft,onDraft,onAcc
             <span>文件</span>
             {changedFiles.length>0&&<small className="agent-files-count">{changedFiles.length}</small>}
           </button>
-          {headerActions&&<div className="agent-header-actions">{headerActions}</div>}
         </div>
       </header>
 

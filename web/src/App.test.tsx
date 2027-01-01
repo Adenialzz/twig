@@ -51,6 +51,7 @@ it('refreshes the desktop library and open card in place without losing the draf
   render(<App/>);
   await screen.findByText('笔记卡片正文');
   const dialog=await openCreateDialog();
+  expect(dialog.queryByText('写随笔')).toBeNull();
   await userEvent.click(dialog.getByRole('tab',{name:'记一篇笔记'}));
   const body=await dialog.findByRole('textbox',{name:'正文'});
   await userEvent.type(body,'草稿');
@@ -157,7 +158,7 @@ it('opens the accepted Wiki thread after a retry and keeps the regular project d
   const sends=()=>fetchMock.mock.calls.filter(([url])=>url==='/api/agent/send').map(([,init])=>JSON.parse(init.body));
   await userEvent.selectOptions(screen.getByRole('combobox',{name:'工作目录'}),'项目 A');
   await userEvent.type(screen.getByRole('textbox',{name:'你想做什么？'}),'普通草稿');
-  await userEvent.click(screen.getByRole('link',{name:'返回 Wiki'}));
+  await userEvent.click(screen.getByRole('link',{name:'Wiki'}));
   const reading=location.href;
   const dialog=await openCreateDialog();
   const input=dialog.getByRole('textbox',{name:'资料链接'});
@@ -186,7 +187,7 @@ it('opens the accepted Wiki thread after a retry and keeps the regular project d
   expect(location.pathname+location.search).toBe('/agent/intake');
   expect(screen.queryByRole('dialog')).toBeNull();
   await screen.findByText(/^已连接/);
-  expect(screen.getByRole('link',{name:'返回 Wiki'}).getAttribute('href')).toBe('/');
+  expect(screen.getByRole('link',{name:'Wiki'}).getAttribute('href')).toBe('/');
   await userEvent.click(screen.getByRole('link',{name:'新建会话'}));
   expect(screen.getByRole('textbox',{name:'你想做什么？'})).toHaveProperty('value','普通草稿');
   expect(screen.getByRole('combobox',{name:'工作目录'})).toHaveProperty('value','项目 A');
@@ -240,7 +241,7 @@ it('toggles the list from the rail and keyboard without a duplicate header butto
     group.getAttribute('aria-label'),
     within(group).getAllByRole('link').map(link=>[link.getAttribute('aria-label'),link.getAttribute('aria-expanded')]),
   ])).toEqual([
-    ['资料与随笔',[['外部资料','false'],['专题文章','false'],['笔记','true'],['随笔','false']]],
+    ['资料',[['外部资料','false'],['专题文章','false'],['笔记','true']]],
     ['独立页面',[['关系图谱',null],['批注与阅读笔记',null]]],
   ]);
   for(const name of ['专题文章','外部资料','笔记']){
@@ -320,29 +321,23 @@ it('opens search with /, lets the user type ] and keeps the drawer dismissed aft
   await userEvent.click(screen.getByRole('link',{name:'笔记'}));
   expect(screen.getByRole('searchbox',{name:'搜索知识库'})).toHaveProperty('value',']');
 });
-it('switches lists without replacing the document until a journal entry is chosen',async()=>{
+it('keeps Wiki and journal tabs independent and opens entries for editing',async()=>{
   await openNoteFromList();
-  expect(screen.queryByRole('region',{name:'资料列表'})).toBeNull();
-  const notes=screen.getByRole('link',{name:'笔记'});
-  const journal=screen.getByRole('link',{name:'随笔'});
-  await userEvent.keyboard(']');
-  expect(notes.getAttribute('aria-expanded')).toBe('true');
-  await userEvent.click(journal);
+  await userEvent.click(screen.getByRole('link',{name:'随笔'}));
   const entry=await screen.findByRole('link',{name:/测试随笔/});
-  expect(notes.getAttribute('aria-expanded')).toBe('false');
-  expect(journal.getAttribute('aria-expanded')).toBe('true');
-  expect(journal.dataset.label).toBe('随笔');
-  expect(location.pathname).toBe('/doc/abc123');
+  expect(location.pathname).toBe('/journal');
+  expect(screen.queryByRole('button',{name:'新建'})).toBeNull();
+  expect(screen.getByRole('button',{name:'新建随笔'})).toBeTruthy();
   await userEvent.click(entry);
-  await screen.findByRole('heading',{level:1,name:'测试随笔'});
-  expect(journal.getAttribute('aria-expanded')).toBe('false');
-  expect(journal.dataset.label).toBe('随笔');
-  expect(screen.queryByRole('button',{name:'展开随笔列表'})).toBeNull();
-  await userEvent.click(journal);
+  await screen.findByLabelText('随笔正文');
   expect(screen.getByRole('region',{name:'随笔列表'})).toBeTruthy();
-  await userEvent.click(journal);
-  expect(screen.queryByRole('region',{name:'随笔列表'})).toBeNull();
-  expect(location.pathname+location.search).toBe('/journal/entry');
+  expect(screen.getAllByRole('tab')).toHaveLength(1);
+  await userEvent.click(screen.getByRole('link',{name:'Wiki'}));
+  expect(location.pathname).toBe('/doc/abc123');
+  expect(screen.queryByRole('tab',{name:/随笔/})).toBeNull();
+  await userEvent.click(screen.getByRole('link',{name:'随笔'}));
+  expect(location.pathname).toBe('/journal/entry');
+  await screen.findByLabelText('随笔正文');
 });
 it('returns to the previous Wiki document and view after collapsing the workbench sidebar',async()=>{
   const path='/doc/abc123/source';
@@ -351,7 +346,7 @@ it('returns to the previous Wiki document and view after collapsing the workbenc
   await screen.findByText('笔记原文正文');
   await userEvent.click(screen.getByRole('link',{name:'工作台'}));
   await userEvent.click(await screen.findByRole('button',{name:'收起侧边栏'}));
-  const back=screen.getByRole('link',{name:'返回 Wiki'});
+  const back=screen.getByRole('link',{name:'Wiki'});
   expect(back.getAttribute('href')).toBe(path);
   await userEvent.click(back);
   await screen.findByText('笔记原文正文');
@@ -362,7 +357,7 @@ it('keeps separate drafts when leaving and returning to the conversation',async(
   await screen.findByText(/^已连接/);
   expect(screen.queryByRole('navigation',{name:'快捷导航'})).toBeNull();
   await userEvent.type(screen.getByRole('textbox',{name:'你想做什么？'}),'尚未发送的草稿');
-  await userEvent.click(screen.getByRole('link',{name:'返回 Wiki'}));
+  await userEvent.click(screen.getByRole('link',{name:'Wiki'}));
   await screen.findByRole('heading',{name:'知识总览'});
   await userEvent.click(screen.getByRole('link',{name:"工作台"}));
   await screen.findByText(/^已连接/);
@@ -375,7 +370,7 @@ it('does not send duplicate turns and does not redirect when send finishes after
   fireEvent.keyDown(input,{key:'Enter'});
   fireEvent.keyDown(input,{key:'Enter'});
   await waitFor(()=>expect(fetchMock.mock.calls.filter(call=>call[0]==='/api/agent/send')).toHaveLength(1));
-  await userEvent.click(screen.getByRole('link',{name:'返回 Wiki'}));
+  await userEvent.click(screen.getByRole('link',{name:'Wiki'}));
   await screen.findByRole('heading',{name:'知识总览'});
   await act(async()=>sendResolve(json({thread_id:'new-thread'})));
   expect(location.pathname+location.search).toBe('/');
@@ -386,8 +381,8 @@ it('uses one workbench entry and sends follow-up tasks in the existing conversat
   state.sessions=[{id:'existing',title:'之前的核验',state:'completed',updated_at:1}];
   state.thread={id:'existing',turns:[]};
   render(<App/>);await screen.findByText(/^已连接/);
-  expect(screen.queryByRole('link',{name:'工作台'})).toBeNull();
-  expect(screen.getByRole('link',{name:'返回 Wiki'}).textContent).toBe('');
+  expect(screen.getByRole('link',{name:'工作台'}).getAttribute('aria-current')).toBe('page');
+  expect(within(screen.getByRole('navigation',{name:'模块切换'})).getAllByRole('link').map(link=>link.textContent)).toEqual(['Wiki','随笔','工作台']);
   expect(screen.queryByRole('link',{name:'收录资料'})).toBeNull();
   expect(screen.getByRole('combobox',{name:'模型'})).toBeTruthy();
   expect(screen.queryByRole('button',{name:'添加资料'})).toBeNull();

@@ -177,7 +177,7 @@ test('queue, steer, references and diff feedback stay in the current conversatio
   await expect(page.getByText('排队',{exact:true})).toBeInViewport();
 });
 
-test('工作台收放侧栏及窄屏时，左上角只显示返回 Wiki 图标，顶栏按钮不重叠',async({page})=>{
+test('工作台收放侧栏及窄屏时，模块入口顺序固定，顶栏按钮不重叠',async({page})=>{
   await page.route('**/api/**',route=>{
     const url=new URL(route.request().url());
     const reply=(json:unknown)=>route.fulfill({json});
@@ -192,33 +192,27 @@ test('工作台收放侧栏及窄屏时，左上角只显示返回 Wiki 图标�
     }
   });
   const button=(name:string|RegExp)=>page.getByRole('button',{name,exact:true});
-  const back=page.getByRole('link',{name:'返回 Wiki',exact:true});
+  const back=page.getByRole('link',{name:'Wiki',exact:true});
   const newSession=page.getByRole('link',{name:'新建会话',exact:true});
   async function check(toggle:string){
     const {width}=page.viewportSize()!;
     await expect(back).toHaveCount(1);
-    await expect(back).toHaveAttribute('title','返回 Wiki');
+    const nav=page.getByRole('navigation',{name:'模块切换'});
+    await expect(nav.getByRole('link')).toHaveText(['Wiki','随笔','工作台']);
+    await expect(nav.getByRole('link',{name:'工作台'})).toHaveAttribute('aria-current','page');
     await expect(back).toHaveAttribute('href','/');
-    await expect(back).toHaveText('');
-    await expect(back.locator('svg')).toHaveCount(1);
-    await expect(page.getByRole('navigation',{name:'模块切换'})).toHaveCount(0);
-    const controls=[back,button(toggle),button('重新连接'),button('打开文件栏'),button('退出登录'),button(/^主题：/)];
-    if(toggle==='收起侧边栏'){
-      await expect(newSession).toBeInViewport({ratio:1});
-      const icon=(await back.boundingBox())!,session=(await newSession.boundingBox())!;
-      expect(session.y+session.height/2).toBeCloseTo(icon.y+icon.height/2,0);
-      controls.splice(1,0,newSession);
-    }
-    let end=0;
+    await expect(button('退出登录')).toBeInViewport();
+    await expect(button(/^(主题：|切换到)/)).toBeInViewport();
+    const controls=[button(toggle),button('重新连接'),button('打开文件栏')];
+    if(toggle==='收起侧边栏')controls.unshift(newSession);
+    let end=width>760?(await nav.boundingBox())!.width:0;
     for(const control of controls){
       await expect(control).toBeInViewport({ratio:1});
       const box=(await control.boundingBox())!;
-      if(control===back)expect(box.x).toBeLessThanOrEqual(12);
       expect(box.x).toBeGreaterThanOrEqual(end);
-      expect(box.y+box.height).toBeLessThanOrEqual(48);
+      expect(box.y+box.height).toBeLessThanOrEqual(width>760?48:96);
       end=box.x+box.width;
     }
-    expect(width-end).toBeLessThanOrEqual(12);
   }
   await page.setViewportSize({width:1280,height:800});
   await page.goto('/agent');
@@ -232,7 +226,7 @@ test('工作台收放侧栏及窄屏时，左上角只显示返回 Wiki 图标�
     await check('历史');
   }
   await button('历史').click();
-  await expect(page.locator('#agent-history').getByRole('link',{name:'返回 Wiki'})).toBeVisible();
+  await expect(page.locator('#agent-history')).toBeVisible();
   await back.click();
   await expect(page).toHaveURL('/');
 });

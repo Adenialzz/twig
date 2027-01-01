@@ -204,6 +204,14 @@ export async function createEditor(root:HTMLElement,initial:EditorOptions){
     return '';
   }
   const reason=setValue(raw);
+  const cursorKey='wiki.cursor.'+initial.path+'.visual';
+  const rememberCursor=!reason&&initial.path.startsWith('journal/');
+  const saveCursor=()=>localStorage.setItem(cursorKey,String(view.state.selection.head));
+  if(rememberCursor){
+    const pos=Number(localStorage.getItem(cursorKey));
+    if(pos>0&&pos<=view.state.doc.content.size)view.dispatch(view.state.tr.setSelection(Selection.near(view.state.doc.resolve(pos))));
+    window.addEventListener('pagehide',saveCursor);
+  }
   function run(action:string){
     if(options.disabled||!inlineEditor.finish())return;
     const command=(fn:(state:EditorState,dispatch?:typeof view.dispatch)=>boolean)=>fn(view.state,view.dispatch.bind(view));
@@ -295,6 +303,9 @@ export async function createEditor(root:HTMLElement,initial:EditorOptions){
         view.dom.querySelectorAll<HTMLAnchorElement>('a[data-original-href]').forEach(link=>{link.href=resourceURL(link.dataset.originalHref!,options.path);});
       }
     },
-    async destroy(){active=false;await editor.destroy();},
+    async destroy(){
+      if(rememberCursor){saveCursor();window.removeEventListener('pagehide',saveCursor);}
+      active=false;await editor.destroy();
+    },
   };
 }

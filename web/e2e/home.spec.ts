@@ -89,7 +89,7 @@ test('关闭最后一篇资料后，首页仍能反复打开全部资料并搜�
 });
 
 test('桌面工作台入口在侧栏，增减标签时阅读工具栏位置不变',async({page})=>{
-  const rail=page.getByRole('navigation',{name:'快捷导航'});
+  const rail=page.getByRole('navigation',{name:'模块切换'});
   await expect(rail.getByRole('link',{name:'工作台'})).toHaveAttribute('href','/agent');
   await expect(page.locator('.module-bar')).toHaveCount(0);
   expect((await page.getByRole('main').boundingBox())!.y).toBeCloseTo(0,0);
@@ -197,7 +197,7 @@ test('四种列表的标题、搜索和排序对齐，筛选弹层不挤动正�
   };
   let height;
   for(const name of ['外部资料','专题文章','笔记','随笔']){
-    await rail.getByRole('link',{name,exact:true}).click();
+    await (name==='随笔'?page.getByRole('navigation',{name:'模块切换'}):rail).getByRole('link',{name,exact:true}).click();
     const head=page.locator('.list-head');
     await expect(head.getByRole('heading',{name,exact:true})).toBeVisible();
     await expect(head.getByRole('searchbox')).toBeVisible();
@@ -213,9 +213,9 @@ test('四种列表的标题、搜索和排序对齐，筛选弹层不挤动正�
     await expect(options.getByText('标题排序')).toHaveAttribute('aria-pressed','true');
     await page.keyboard.press('Escape');
     await expect(head.locator('[aria-label="记一篇笔记"], [aria-label="写随笔"]')).toHaveCount(0);
+    if(name==='随笔')break;
     height??=(await head.boundingBox())!.height;
     expect((await head.boundingBox())!.height).toBe(height);
-    if(name==='随笔')break;
     await head.getByRole('button',{name:'筛选'}).click();
     await checkPosition('left');
     await expect(head.getByLabel('按主题筛选')).toBeInViewport({ratio:1});
