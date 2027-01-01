@@ -23,6 +23,15 @@ struct Smoke {
         let papers = try await client.search("TwigOfflineSample", type: "resource:paper")
         let scoped = try await client.search("TwigOfflineSample", topic: "unknown", collection: "test")
         precondition(notes.first?.doc_id == created.id && papers.isEmpty && scoped.isEmpty)
+        let original = try await client.readingNote(created.id, library: library.library_id)
+        let edited = ReadingNote(body: "阅读笔记测试", revision: original.revision)
+        try await client.saveReadingNote(edited, id: created.id, library: library.library_id)
+        let stored = try await client.readingNote(created.id, library: library.library_id)
+        precondition(stored.body == edited.body && stored.revision != original.revision)
+        do {
+            try await client.saveReadingNote(original, id: created.id, library: library.library_id)
+            fatalError("旧版本不应覆盖新笔记")
+        } catch let error as ServerError where error.status == 409 {}
         let copy = try await client.offlineCopy(created, in: library)
         precondition(copy.card.contains("跨端测试") && copy.source?.contains("离线正文") == true)
         let folder = URL(filePath: CommandLine.arguments[2]).appending(path: "offline")

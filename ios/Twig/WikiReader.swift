@@ -41,40 +41,6 @@ struct NoteView: View {
     }
 }
 
-struct ReadingView: View {
-    let doc: Article
-    let history: WikiHistory
-    let api: TwigClient
-    let library: Library
-    let path: String
-    @State private var result: String?
-    @State private var saving = false
-    var body: some View {
-        VStack {
-            if let result { Text(result).font(.caption) }
-            Reader(history: history, api: api, path: path)
-        }
-        .navigationTitle(doc.title)
-        #if os(iOS)
-        .navigationBarTitleDisplayMode(.inline)
-        #endif
-        .toolbar {
-            ToolbarItem(placement: .primaryAction) {
-                Button("保存离线副本", systemImage: "arrow.down.circle") {
-                    saving = true
-                    Task {
-                        defer { saving = false }
-                        do {
-                            let copy = try await api.offlineCopy(doc, in: library)
-                            try copy.save()
-                            result = "已保存 Markdown 副本，退出登录后仍可阅读。"
-                        } catch { result = error.localizedDescription }
-                    }
-                }.disabled(saving)
-            }
-        }
-    }
-}
 
 #if os(iOS)
 typealias ReaderRepresentable = UIViewRepresentable
@@ -83,6 +49,8 @@ typealias ReaderRepresentable = NSViewRepresentable
 #endif
 
 struct Reader: ReaderRepresentable {
+    var controls: ReadingControls? = nil
+    var style: ReadingStyle? = nil
     var history: WikiHistory? = nil
     let api: TwigClient
     let path: String
@@ -103,13 +71,21 @@ struct Reader: ReaderRepresentable {
         let config = WKWebViewConfiguration()
         config.websiteDataStore = .nonPersistent()
         history?.install(on: config)
+        if let style { controls?.install(on: config, style: style) }
         let view = WKWebView(frame: .zero, configuration: config)
         view.navigationDelegate = context.coordinator
+        controls?.webView = view
+        #if os(iOS)
+        if controls != nil { view.isOpaque = false }
+        #endif
         Task { @MainActor in
             for cookie in api.session.configuration.httpCookieStorage?.cookies(for: api.origin) ?? [] {
                 await config.websiteDataStore.httpCookieStore.setCookie(cookie)
             }
-            view.load(URLRequest(url: api.origin.appending(path: path)))
+            let url = URL(string: path, relativeTo: api.origin)?.absoluteURL
+            if let url, url.host == api.origin.host, url.scheme == api.origin.scheme, url.port == api.origin.port {
+                view.load(URLRequest(url: url))
+            }
         }
         return view
     }

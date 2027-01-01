@@ -272,8 +272,14 @@ extension View {
         #if os(iOS)
         self.navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .topBarTrailing) {
-                    Text(title).font(.headline).accessibilityAddTraits(.isHeader)
+                if #available(iOS 26, *) {
+                    ToolbarItem(placement: .topBarTrailing) {
+                        Text(title).font(.headline).accessibilityAddTraits(.isHeader)
+                    }.sharedBackgroundVisibility(.hidden)
+                } else {
+                    ToolbarItem(placement: .topBarTrailing) {
+                        Text(title).font(.headline).accessibilityAddTraits(.isHeader)
+                    }
                 }
             }
         #else

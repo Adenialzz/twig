@@ -127,7 +127,9 @@ arXiv HTML 快照使用 `uv run fetch-arxiv <URL或编号> --doc-id <ID>`（`cli
 
 任务中心从会话状态分组，进入会话后按需订阅该会话的历史和追问。手机回答普通追问时附带服务实例、会话和轮次标识，由后端在处理请求的同一把锁内校验。插话和停止须绑定用户看到的轮次。审批和机密追问留在 Mac 上处理。
 
-Wiki 列表与搜索复用现有接口，在线阅读在临时 WKWebView 中打开相同来源的阅读器。分享扩展 `ios/Share/` 使用独立登录。桌面端菜单启动 `src-tauri/MobileSettings.swift`，通过仅当前用户可读写的 `.agent-wiki/mobile.sock` 控制 `backend/mobile.py`。管理操作不开放 HTTP 接口。动态监听仅绑定选定的局域网地址，复用主服务的 AgentService。关闭前撤销全部远程登录。
+Wiki 列表与搜索复用现有接口，在线阅读在临时 WKWebView 中打开相同来源的阅读器。资料阅读页由 `ios/Twig/ReadingView.swift` 提供原生导航和工具栏，随 App 打包的 `ReadingPane.js` 和 `ReadingPane.css` 只用于资料页。改动网页阅读器的版本切换、目录、批注或阅读位置存储时，同步检查手机端交互。阅读笔记通过 `/api/summary` 读写，保存须带上读取时的 revision，冲突时保留输入。
+
+分享扩展 `ios/Share/` 使用独立登录。桌面端菜单启动 `src-tauri/MobileSettings.swift`，通过仅当前用户可读写的 `.agent-wiki/mobile.sock` 控制 `backend/mobile.py`。管理操作不开放 HTTP 接口。动态监听仅绑定选定的局域网地址，复用主服务的 AgentService。关闭前撤销全部远程登录。
 
 在 Mac 上运行 `uv run python -m tests.ios_smoke`，使用 Swift 客户端、临时知识库、模拟远程连接和 FakeRPC 验证协议。`uv run --extra push python -m unittest discover -s tests` 包含模拟推送测试。真机安装与跨端验收见 README 和 [iOS 说明](docs/ios.md)，协议测试不能代替真机验证。
 

@@ -5,6 +5,7 @@ struct WikiRead: Codable, Identifiable {
     let id, view: String
     let at: Date
     let fraction: Double
+    var positions: [String: Double]?
     var suffix: String {
         switch view {
         case "source": return "/source"
@@ -39,9 +40,12 @@ struct WikiRead: Codable, Identifiable {
     }
 
     func install(on configuration: WKWebViewConfiguration) {
-        let positions = Dictionary(uniqueKeysWithValues: reads.filter { $0.fraction > 0 }.map {
-            ("wiki.readingPosition.doc:\($0.id):\($0.view.isEmpty ? "card" : $0.view)", $0.fraction)
-        })
+        var positions: [String: Double] = [:]
+        for read in reads {
+            for (view, fraction) in read.positions ?? [read.view: read.fraction] where fraction > 0 {
+                positions["wiki.readingPosition.doc:\(read.id):\(view.isEmpty ? "card" : view)"] = fraction
+            }
+        }
         guard let data = try? JSONEncoder().encode(positions),
               let scope = try? JSONEncoder().encode(prefix) else { return }
         let script = """
@@ -84,7 +88,11 @@ struct WikiRead: Codable, Identifiable {
         guard message.frameInfo.isMainFrame, let body = message.body as? [String: Any],
               let id = body["id"] as? String, let view = body["view"] as? String,
               let fraction = body["fraction"] as? Double, (0...1).contains(fraction) else { return }
-        let read = WikiRead(id: id, view: view, at: Date(), fraction: fraction)
+        let old = reads.first { $0.id == id }
+        var positions = old?.positions ?? [:]
+        if let old { positions[old.view] = old.fraction }
+        positions[view] = fraction
+        let read = WikiRead(id: id, view: view, at: Date(), fraction: fraction, positions: positions)
         reads = [read] + reads.filter { $0.id != id }.prefix(19)
         UserDefaults.standard.set(try? JSONEncoder().encode(reads), forKey: key)
     }
