@@ -3,7 +3,7 @@ import SwiftUI
 struct Dashboard: View {
     @Bindable var model: Workspace
     let state: Workbench
-    @State private var showingHistory = false
+    @Binding var showingHistory: Bool
     @State private var files = false
     @GestureState(resetTransaction: Transaction(animation: .snappy(duration: 0.25))) private var drag: CGFloat = 0
 

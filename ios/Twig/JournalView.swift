@@ -82,6 +82,7 @@ final class JournalBook {
 
 struct JournalView: View {
     let api: TwigClient
+    @Binding var newJournal: Bool
     @Environment(\.scenePhase) private var phase
     @State private var book: JournalBook?
     @State private var error: String?
@@ -110,15 +111,6 @@ struct JournalView: View {
                 if let book {
                     JournalList(book: book, query: query, loading: loading) { path.append($0) }
                         .refreshable { await load() }
-                        .overlay(alignment: .bottomTrailing) {
-                            Button {
-                                path.append(UUID().uuidString.lowercased())
-                            } label: {
-                                Image(systemName: "square.and.pencil").font(.title2)
-                                    .foregroundStyle(.white).frame(width: 54, height: 54)
-                                    .background(twigGreen, in: Circle()).shadow(color: .black.opacity(0.17), radius: 5, y: 3)
-                            }.accessibilityLabel("新建随笔").padding(.trailing, 20).padding(.bottom, 12)
-                        }
                 } else {
                     Spacer()
                     if loading { ProgressView() }
@@ -132,6 +124,12 @@ struct JournalView: View {
             .task(id: query) {
                 if !query.isEmpty { try? await Task.sleep(for: .milliseconds(250)) }
                 if !Task.isCancelled { await load() }
+            }
+            .onChange(of: newJournal && book != nil, initial: true) { _, ready in
+                if ready {
+                    newJournal = false
+                    path = [UUID().uuidString.lowercased()]
+                }
             }
             .onChange(of: phase) { _, value in
                 if value == .active && path.isEmpty { Task { await load() } }
@@ -174,7 +172,6 @@ private struct JournalList: View {
         List {
             group(rows.filter { book.pins.contains($0.id) }, pinned: true)
             group(rows.filter { !book.pins.contains($0.id) }, pinned: false)
-            Color.clear.frame(height: 62).listRowSeparator(.hidden)
         }
         .listStyle(.plain).listSectionSpacing(4).scrollDismissesKeyboard(.immediately)
         .environment(\.editMode, .constant(book.sort == "手动排序" && query.isEmpty ? .active : .inactive))

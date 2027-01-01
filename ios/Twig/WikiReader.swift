@@ -3,7 +3,7 @@ import WebKit
 
 struct NoteView: View {
     let api: TwigClient
-    let library: String
+    @State private var library: String?
     let done: () -> Void
     @Environment(\.dismiss) private var dismiss
     @State private var title = ""
@@ -13,16 +13,26 @@ struct NoteView: View {
     @State private var pending: Note?
     @State private var editor = MarkdownSession()
 
+    private func loadLibrary() async {
+        error = nil
+        do { library = try await api.library().library_id }
+        catch { self.error = error.localizedDescription }
+    }
+
     var body: some View {
         NavigationStack {
             VStack {
                 TextField("标题（可选）", text: $title).font(.headline)
                 Divider()
                 MarkdownField(session: editor, text: $text, focus: true)
-                if let error { Text(error).foregroundStyle(.red) }
+                if let error {
+                    Text(error).foregroundStyle(.red)
+                    if library == nil { Button("重新连接知识库") { Task { await loadLibrary() } } }
+                }
             }
             .padding().disabled(busy)
-            .navigationTitle("记一篇笔记")
+            .navigationTitle("新建笔记")
+            .task { await loadLibrary() }
             .interactiveDismissDisabled(busy || editor.pending || !text.isEmpty)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("取消") { dismiss() }.disabled(busy) }
@@ -31,6 +41,7 @@ struct NoteView: View {
                 }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("保存") {
+                        guard let library else { return }
                         busy = true
                         Task {
                             defer { busy = false }
@@ -39,7 +50,7 @@ struct NoteView: View {
                             do { _ = try await api.create(pending!, library: library); done() }
                             catch { self.error = error.localizedDescription }
                         }
-                    }.disabled(busy || text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                    }.disabled(library == nil || busy || text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                 }
             }
         }

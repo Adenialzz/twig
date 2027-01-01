@@ -36,8 +36,7 @@ struct WikiView: View {
     @State private var shortcut: Shortcut?
     @State private var topic: Library.Topic?
     @State private var selected: Article?
-    @State private var writing = false
-    @State private var collecting = false
+    @Binding var refreshWiki: Bool
     @State private var query = ""
     @State private var error: String?
 
@@ -70,7 +69,14 @@ struct WikiView: View {
         #if os(iOS)
         .toolbar(.hidden, for: .navigationBar)
         #endif
-        .task { if library == nil { await reload() } }
+        .task(id: refreshWiki) {
+            if refreshWiki {
+                query = ""
+                section = .updates
+                await reload()
+                if !Task.isCancelled { refreshWiki = false }
+            } else if library == nil { await reload() }
+        }
         .navigationDestination(item: $shortcut) { item in
             switch item {
             case .offline: OfflineView()
@@ -92,17 +98,6 @@ struct WikiView: View {
                 ReadingView(doc: doc, history: history, api: api, library: library, path: "doc/" + doc.id + (suffix ?? ""))
             }
         }
-        .sheet(isPresented: $collecting) { CollectLink(api: api) }
-        .sheet(isPresented: $writing) {
-            if let library {
-                NoteView(api: api, library: library.library_id) {
-                    writing = false
-                    query = ""
-                    section = .updates
-                    Task { await reload() }
-                }
-            }
-        }
     }
 
     private var header: some View {
@@ -119,15 +114,7 @@ struct WikiView: View {
                     .disabled(library == nil && item != .offline)
                 }
             }.padding(.horizontal, 20)
-            HStack(spacing: 8) {
-                WikiSearchField(query: $query)
-                Menu {
-                    Button("记一篇笔记", systemImage: "square.and.pencil") { writing = true }
-                    Button("收录外部资料", systemImage: "link") { collecting = true }
-                } label: {
-                    Image(systemName: "plus").font(.title2).frame(width: 44, height: 44)
-                }.accessibilityLabel("新建或收录").disabled(library == nil)
-            }.padding(.horizontal, 20)
+            WikiSearchField(query: $query).padding(.horizontal, 20)
         }.padding(.top, 8).padding(.bottom, 15)
     }
 

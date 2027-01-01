@@ -26,21 +26,46 @@ struct RootView: View {
     @State private var password = ""
     @State private var connecting = false
     @State private var tab = 0
+    @State private var showMenu = false
+    @State private var action: CreateAction?
+    @State private var collecting = false
+    @State private var writing = false
+    @State private var newJournal = false
+    @State private var refreshWiki = false
+    @State private var showingHistory = false
     @State private var scanning = false
 
     var body: some View {
         if let api = model.client {
             Group {
                 if let state = model.snapshot {
-                    TabView(selection: $tab) {
-                        NavigationStack { WikiView(api: api) }
+                    TabView(selection: Binding(get: { tab }, set: { next in
+                        if next == 4 { showMenu = true } else { tab = next }
+                    })) {
+                        NavigationStack { WikiView(api: api, refreshWiki: $refreshWiki) }
                             .tabItem { Label("Wiki", systemImage: "books.vertical") }.tag(0)
-                        JournalView(api: api)
+                        JournalView(api: api, newJournal: $newJournal)
                             .tabItem { Label("随笔", systemImage: "book") }.tag(1)
-                        NavigationStack { Dashboard(model: model, state: state) }
+                        Color.clear.tabItem {
+                            Image(uiImage: CreateMenu.icon).renderingMode(.original).accessibilityLabel("新建或收录")
+                        }.tag(4)
+                        NavigationStack { Dashboard(model: model, state: state, showingHistory: $showingHistory) }
                             .tabItem { Label("工作台", systemImage: "bubble.left.and.bubble.right") }
                             .badge(state.waiting.count).tag(2)
                         NavigationStack { settings(api) }.tabItem { Label("设置", systemImage: "gearshape") }.tag(3)
+                    }
+                    .sheet(isPresented: $showMenu, onDismiss: openAction) {
+                        CreateMenu { item in
+                            action = item
+                            showMenu = false
+                        }
+                    }
+                    .sheet(isPresented: $collecting) { CollectLink(api: api) }
+                    .sheet(isPresented: $writing) {
+                        NoteView(api: api) {
+                            writing = false
+                            refreshWiki = true
+                        }
                     }
                 } else {
                     ProgressView("正在读取会话")
@@ -58,6 +83,22 @@ struct RootView: View {
         } else {
             login
         }
+    }
+
+    private func openAction() {
+        switch action {
+        case .collect: collecting = true
+        case .note: writing = true
+        case .journal:
+            newJournal = true
+            tab = 1
+        case .chat:
+            showingHistory = false
+            model.selectedID = nil
+            tab = 2
+        case nil: break
+        }
+        action = nil
     }
 
     private func settings(_ api: TwigClient) -> some View {
@@ -89,6 +130,9 @@ struct RootView: View {
                                 try await api.logout()
                                 model = Workspace()
                                 tab = 0
+                                refreshWiki = false
+                                newJournal = false
+                                showingHistory = false
                             } catch { model.warning = error.localizedDescription }
                         }
                     }
