@@ -150,13 +150,14 @@ struct WikiView: View {
                 ScrollView(.horizontal) {
                     HStack(spacing: 0) {
                         ForEach(HomeSection.allCases, id: \.self) { page in
-                            ScrollView {
-                                LazyVStack(spacing: 0) {
-                                    overview(library, history, page)
-                                }.padding(.horizontal, 20)
+                            GeometryReader { viewport in
+                                ScrollView {
+                                    overview(library, history, page, height: viewport.size.height)
+                                        .padding(.horizontal, 20)
+                                }
+                                .refreshable { await reload() }
+                                .scrollDismissesKeyboard(.interactively)
                             }
-                            .refreshable { await reload() }
-                            .scrollDismissesKeyboard(.interactively)
                             .containerRelativeFrame(.horizontal)
                             .id(page)
                         }
@@ -188,12 +189,12 @@ struct WikiView: View {
         }
     }
 
-    @ViewBuilder private func overview(_ library: Library, _ history: WikiHistory, _ page: HomeSection) -> some View {
+    @ViewBuilder private func overview(_ library: Library, _ history: WikiHistory, _ page: HomeSection, height: CGFloat) -> some View {
         switch page {
         case .reads:
             let docs = Dictionary(uniqueKeysWithValues: library.documents.map { ($0.id, $0) })
             let reads = history.reads.filter { docs[$0.id] != nil }
-            preview(page, reads, empty: "还没有阅读记录") { read in
+            preview(page, height, reads, empty: "还没有阅读记录") { read in
                 if let doc = docs[read.id] {
                     WikiRow(title: doc.title, symbol: read.view.isEmpty ? "square.on.square" : "doc.text") {
                         selected = doc
@@ -209,13 +210,13 @@ struct WikiView: View {
                 }
             }
         case .updates:
-            preview(page, library.documents.sorted(by: Article.latest), empty: "还没有资料") { doc in
+            preview(page, height, library.documents.sorted(by: Article.latest), empty: "还没有资料") { doc in
                 WikiRow(title: doc.title) { selected = doc } detail: { Text(doc.dateLabel) }
             }
         case .pending:
             let pending = library.documents.filter { !library.pendingReason($0).isEmpty }
                 .sorted { ($0.ingested_at ?? "") > ($1.ingested_at ?? "") }
-            preview(page, pending, empty: "笔记都已整理") { doc in
+            preview(page, height, pending, empty: "笔记都已整理") { doc in
                 WikiRow(title: doc.title, symbol: "square.and.pencil") { selected = doc } detail: {
                     Text(library.pendingReason(doc))
                 }
@@ -226,7 +227,7 @@ struct WikiView: View {
                 let a = counts[$0.slug, default: 0], b = counts[$1.slug, default: 0]
                 return a == b ? $0.name.localizedStandardCompare($1.name) == .orderedAscending : a > b
             }
-            preview(page, topics, empty: "还没有主题") { item in
+            preview(page, height, topics, empty: "还没有主题") { item in
                 WikiRow(title: item.name, symbol: "folder") { topic = item } detail: {
                     Text("\(counts[item.slug, default: 0]) 篇")
                 }
@@ -234,20 +235,45 @@ struct WikiView: View {
         }
     }
 
-    @ViewBuilder private func preview<Item: Identifiable, Row: View>(_ page: HomeSection, _ items: [Item], empty: String,
-                                                                    @ViewBuilder row: @escaping (Item) -> Row) -> some View {
-        if items.isEmpty { Text(empty).foregroundStyle(.secondary).padding(30) }
-        ForEach(items.prefix(expanded.contains(page) ? items.count : 5), content: row)
-        if items.count > 5 {
-            Button {
-                if !expanded.insert(page).inserted { expanded.remove(page) }
-            } label: {
-                let expanded = expanded.contains(page)
-                HStack {
-                    Text(expanded ? "收起" : "展开全部")
-                    Image(systemName: expanded ? "chevron.up" : "chevron.down").font(.subheadline)
-                }.padding(.vertical, 18)
+    @ViewBuilder private func preview<Item: Identifiable, Row: View>(
+        _ page: HomeSection, _ height: CGFloat, _ items: [Item], empty: String,
+        @ViewBuilder row: @escaping (Item) -> Row
+    ) -> some View {
+        if items.isEmpty {
+            Text(empty).foregroundStyle(.secondary).padding(30)
+        } else if expanded.contains(page) {
+            LazyVStack(spacing: 0) {
+                ForEach(items, content: row)
+                expansionButton(page)
             }
+        } else {
+            // 只尝试首屏可能放下的条数，按实际行高和按钮高度选择最长的完整列表。
+            let limit = min(items.count, Int(height / 44))
+            ViewThatFits(in: .vertical) {
+                ForEach((0...limit).reversed(), id: \.self) { count in
+                    VStack(spacing: 0) {
+                        ForEach(items.prefix(count), content: row)
+                        Spacer(minLength: 0)
+                        if count < items.count { expansionButton(page) }
+                    }
+                }
+            }
+            .frame(height: height, alignment: .top)
+        }
+    }
+
+    private func expansionButton(_ page: HomeSection) -> some View {
+        let isExpanded = expanded.contains(page)
+        return Button {
+            if isExpanded { expanded.remove(page) } else { expanded.insert(page) }
+        } label: {
+            HStack {
+                Text(isExpanded ? "收起" : "展开全部")
+                Image(systemName: isExpanded ? "chevron.up" : "chevron.down").font(.subheadline)
+            }
+            .padding(.vertical, 16)
+            .frame(maxWidth: .infinity)
+            .contentShape(Rectangle())
         }
     }
 
