@@ -68,7 +68,7 @@ struct Smoke {
         precondition(workspace.pending[id] != nil && workspace.drafts[id] == "继续")
         await workspace.send(in: id)
         precondition(workspace.pending[id] == nil && workspace.drafts[id] == nil)
-        workspace.path = [id]
+        workspace.selectedID = id
         let watch = Task { await workspace.watch(client, thread: id) }
         while workspace.snapshot?.thread?.turns.last?.items.last?.text != "开始同步" {
             try await Task.sleep(for: .milliseconds(20))
@@ -108,14 +108,15 @@ struct Smoke {
             try await client.answer(prompt, turn: "2", stream: waiting.stream_id, answers: answers)
             fatalError("回答被重复执行")
         } catch let error as ServerError where error.status == 409 {}
+        workspace.selectedID = nil
         workspace.project = "Demo"
         workspace.drafts[""] = "手机新建会话"
         await workspace.send(in: "")
         precondition(workspace.pending[""] != nil)
         await workspace.send(in: "")
-        let updated = try await client.state(workspace.path.last)
+        let updated = try await client.state(workspace.selectedID)
         precondition(updated.running.count == 2 && updated.waiting.isEmpty)
-        precondition(updated.sessions.first { $0.id == workspace.path.last }?.workspace == "Demo")
+        precondition(updated.sessions.first { $0.id == workspace.selectedID }?.workspace == "Demo")
         do {
             try await client.stop(thread: id, turn: "1")
             fatalError("过期停止被接受")

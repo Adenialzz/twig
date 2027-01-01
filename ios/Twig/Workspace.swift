@@ -6,13 +6,12 @@ final class Workspace {
     var lastOrigin: URL?
     var client: TwigClient?
     var snapshot: Workbench?
-    var path: [String] = []
+    var selectedID: String?
     var warning: String?
     var drafts: [String: String] = [:]
     var pending: [String: Outgoing] = [:]
     var sending = Set<String>()
     var failures: [String: String] = [:]
-    var creating = false
     var project = "Wiki"
     var runtime = "codex"
     var refresh = 0
@@ -38,7 +37,7 @@ final class Workspace {
             do {
                 let state = try await api.state(thread, after: after)
                 try Task.checkCancellation()
-                guard client === api, path.last == thread else { return }
+                guard client === api, selectedID == thread else { return }
                 snapshot = state
                 warning = nil
                 if Date() < pollUntil {
@@ -48,7 +47,7 @@ final class Workspace {
                 after = nil
                 do {
                     try await api.subscribe(state) { next in
-                        if !Task.isCancelled, self.client === api, self.path.last == thread {
+                        if !Task.isCancelled, self.client === api, self.selectedID == thread {
                             self.snapshot = next
                         }
                     }
@@ -56,7 +55,7 @@ final class Workspace {
                 catch { /* 断流时先重取完整快照，再短暂切换到长轮询。 */ }
                 pollUntil = Date().addingTimeInterval(30)
             } catch {
-                guard !Task.isCancelled, client === api, path.last == thread else { return }
+                guard !Task.isCancelled, client === api, selectedID == thread else { return }
                 warning = error.localizedDescription
                 if let error = error as? ServerError {
                     if error.status == 401 {
@@ -65,7 +64,7 @@ final class Workspace {
                         snapshot = nil
                         return
                     }
-                    if error.status == 404 { path = []; return }
+                    if error.status == 404 { selectedID = nil; return }
                 }
                 after = nil
                 try? await Task.sleep(for: .seconds(3))
@@ -88,9 +87,8 @@ final class Workspace {
             let thread = try await client.send(message)
             drafts[id] = nil
             pending[id] = nil
-            if id.isEmpty {
-                creating = false
-                path = [thread]
+            if id.isEmpty && selectedID == nil {
+                selectedID = thread
             }
         } catch {
             failures[id] = error.localizedDescription

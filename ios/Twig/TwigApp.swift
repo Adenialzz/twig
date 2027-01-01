@@ -5,25 +5,6 @@ let twigAccent = Color(uiColor: UIColor { traits in
     traits.userInterfaceStyle == .dark ? .systemMint : UIColor(twigGreen)
 })
 
-struct TabHeading<Actions: View>: View {
-    let title: String
-    var detail: String? = nil
-    @ViewBuilder let actions: () -> Actions
-
-    var body: some View {
-        HStack {
-            HStack(alignment: .firstTextBaseline) {
-                Text(title).font(.largeTitle.bold()).accessibilityAddTraits(.isHeader)
-                if let detail { Text(detail).font(.subheadline).foregroundStyle(.secondary) }
-            }
-            Spacer()
-            actions()
-        }
-        .frame(minHeight: 44)
-        .padding(.horizontal, 20).padding(.top, 10)
-    }
-}
-
 @main
 struct TwigApp: App {
     #if os(iOS)
@@ -44,28 +25,23 @@ struct RootView: View {
     @AppStorage("host") private var host = ""
     @State private var password = ""
     @State private var connecting = false
-    @State private var filter = ""
     @State private var tab = 0
     @State private var scanning = false
 
     var body: some View {
-        @Bindable var model = model
         if let api = model.client {
             Group {
                 if let state = model.snapshot {
                     TabView(selection: $tab) {
-                        dashboard(state, index: 0)
-                            .tabItem { Label("首页", systemImage: "house") }
-                            .badge(state.waiting.count).tag(0)
-                        dashboard(state, index: 1)
-                            .tabItem { Label("工作台", systemImage: "bubble.left.and.bubble.right") }.tag(1)
                         NavigationStack { WikiView(api: api) }
-                            .tabItem { Label("Wiki", systemImage: "books.vertical") }.tag(2)
+                            .tabItem { Label("Wiki", systemImage: "books.vertical") }.tag(0)
                         JournalView(api: api)
-                            .tabItem { Label("随笔", systemImage: "book") }.tag(3)
-                        NavigationStack { settings(api) }.tabItem { Label("设置", systemImage: "gearshape") }.tag(4)
+                            .tabItem { Label("随笔", systemImage: "book") }.tag(1)
+                        NavigationStack { Dashboard(model: model, state: state) }
+                            .tabItem { Label("工作台", systemImage: "bubble.left.and.bubble.right") }
+                            .badge(state.waiting.count).tag(2)
+                        NavigationStack { settings(api) }.tabItem { Label("设置", systemImage: "gearshape") }.tag(3)
                     }
-                    .sheet(isPresented: $model.creating) { NewChat(model: model, state: state) }
                 } else {
                     ProgressView("正在读取会话")
                 }
@@ -76,42 +52,16 @@ struct RootView: View {
                         .font(.footnote).padding(8).frame(maxWidth: .infinity).background(.thinMaterial)
                 }
             }
-            .task(id: WatchKey(thread: model.path.last, active: phase == .active, refresh: model.refresh)) {
-                if phase == .active { await model.watch(api, thread: model.path.last) }
+            .task(id: WatchKey(thread: model.selectedID, active: phase == .active, refresh: model.refresh)) {
+                if phase == .active { await model.watch(api, thread: model.selectedID) }
             }
         } else {
             login
         }
     }
 
-    private func dashboard(_ state: Workbench, index: Int) -> some View {
-        @Bindable var model = model
-        return NavigationStack(path: tab == index ? $model.path : .constant([])) {
-            VStack(spacing: 0) {
-                TabHeading(title: index == 0 ? "任务中心" : "工作台") {
-                    Button { model.creating = true } label: {
-                        Image(systemName: "square.and.pencil").font(.title2).frame(width: 44, height: 44)
-                    }.accessibilityLabel("新建会话")
-                }
-                if index == 1 {
-                    WikiSearchField(placeholder: "搜索项目或会话", query: $filter)
-                        .padding(.horizontal, 20).padding(.vertical, 12)
-                }
-                Dashboard(state: state, search: index == 0 ? nil : filter)
-            }
-            .toolbar(.hidden, for: .navigationBar)
-            .navigationDestination(for: String.self) { id in
-                ChatView(model: model, id: id)
-                    #if os(iOS)
-                    .toolbar(.hidden, for: .tabBar)
-                    #endif
-            }
-        }
-    }
-
     private func settings(_ api: TwigClient) -> some View {
         VStack(spacing: 0) {
-            TabHeading(title: "设置") { EmptyView() }
             List {
                 Section("连接") {
                     LabeledContent("当前主机", value: api.origin.absoluteString)
@@ -138,7 +88,6 @@ struct RootView: View {
                             do {
                                 try await api.logout()
                                 model = Workspace()
-                                filter = ""
                                 tab = 0
                             } catch { model.warning = error.localizedDescription }
                         }

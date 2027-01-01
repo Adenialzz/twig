@@ -96,14 +96,6 @@ struct WikiView: View {
 
     private var header: some View {
         VStack(spacing: 10) {
-            TabHeading(title: "Wiki") {
-                Menu {
-                    Button("记一篇笔记", systemImage: "square.and.pencil") { writing = true }
-                    Button("收录外部资料", systemImage: "link") { collecting = true }
-                } label: {
-                    Image(systemName: "plus").font(.title2).frame(width: 44, height: 44)
-                }.accessibilityLabel("新建或收录").disabled(library == nil)
-            }
             HStack(spacing: 0) {
                 ForEach(Shortcut.allCases) { item in
                     if item == .graph { Divider().frame(height: 26) }
@@ -116,8 +108,16 @@ struct WikiView: View {
                     .disabled(library == nil && item != .offline)
                 }
             }.padding(.horizontal, 20)
-            WikiSearchField(query: $query).padding(.horizontal, 20)
-        }.padding(.bottom, 15)
+            HStack(spacing: 8) {
+                WikiSearchField(query: $query)
+                Menu {
+                    Button("记一篇笔记", systemImage: "square.and.pencil") { writing = true }
+                    Button("收录外部资料", systemImage: "link") { collecting = true }
+                } label: {
+                    Image(systemName: "plus").font(.title2).frame(width: 44, height: 44)
+                }.accessibilityLabel("新建或收录").disabled(library == nil)
+            }.padding(.horizontal, 20)
+        }.padding(.top, 8).padding(.bottom, 15)
     }
 
     private var tabs: some View {

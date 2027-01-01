@@ -4,12 +4,18 @@ struct ChatView: View {
     @Bindable var model: Workspace
     let id: String
     @State private var stopping: String?
-    @State private var files = false
+    @FocusState private var composing: Bool
 
     var body: some View {
         let session = model.snapshot?.sessions.first { $0.id == id }
         Group {
-            if let thread = model.snapshot?.thread, thread.id == id {
+            if id.isEmpty {
+                Text("有什么可以帮你？").font(.title2.weight(.semibold))
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .contentShape(Rectangle())
+                    .onTapGesture { composing = false }
+                    .safeAreaInset(edge: .bottom) { composer(nil) }
+            } else if let thread = model.snapshot?.thread, thread.id == id {
                 ScrollView {
                     LazyVStack(alignment: .leading, spacing: 16) {
                         ForEach(thread.turns) { turn in
@@ -27,18 +33,9 @@ struct ChatView: View {
                     }.padding()
                 }
                 .defaultScrollAnchor(.bottom)
+                .scrollDismissesKeyboard(.interactively)
                 .safeAreaInset(edge: .bottom) { composer(session) }
             } else { ProgressView("正在读取历史") }
-        }
-        .navigationTitle(session?.title ?? "会话")
-        .toolbar {
-            Button("项目文件", systemImage: "folder") { files = true }
-                .disabled(session == nil)
-        }
-        .sheet(isPresented: $files) {
-            if let api = model.client, let session {
-                ProjectFiles(api: api, project: session.workspace)
-            }
         }
         .confirmationDialog("停止当前任务？", isPresented: Binding(
             get: { stopping != nil }, set: { if !$0 { stopping = nil } }
@@ -47,10 +44,6 @@ struct ChatView: View {
                 Task { await model.perform(in: id) { try await $0.stop(thread: id, turn: turn) } }
             }
         }
-        #if os(iOS)
-        .navigationBarTitleDisplayMode(.inline)
-        .toolbar(.visible, for: .navigationBar)
-        #endif
     }
 
     @ViewBuilder private func message(_ item: Message) -> some View {
@@ -88,7 +81,8 @@ struct ChatView: View {
         let active = model.snapshot?.active.contains(id) == true
         let retry = model.pending[id] != nil
         let sending = model.sending.contains(id)
-        let busy = model.operating.contains(id) || sending || model.warning != nil
+        let invalidProject = id.isEmpty && model.snapshot?.workspaces.contains(model.project) != true
+        let busy = invalidProject || model.operating.contains(id) || sending || model.warning != nil
         let steer = active && session?.canSteer == true && !retry
         return VStack(alignment: .leading, spacing: 8) {
             if let error = model.operationErrors[id] ?? model.failures[id] {
@@ -111,28 +105,47 @@ struct ChatView: View {
                     model.failures[id] = nil
                 }.font(.caption)
             }
-            HStack(alignment: .bottom) {
-                TextField(steer ? "补充当前任务的要求" : "发送消息", text: Binding(
+            VStack(alignment: .leading, spacing: 8) {
+                TextField(steer ? "补充当前任务的要求" : "给 Agent 发送消息…", text: Binding(
                     get: { model.drafts[id] ?? "" }, set: { model.drafts[id] = $0 }
                 ), axis: .vertical)
-                    .lineLimit(1...6).textFieldStyle(.roundedBorder).disabled(retry || model.operating.contains(id))
-                Button(steer ? "插话" : retry ? "重试" : "发送") {
-                    if steer, let turn = session?.turn_id, let text = model.drafts[id] {
-                        Task {
-                            await model.perform(in: id) { api in
-                                try await api.steer(thread: id, turn: turn, text: text)
-                                if model.drafts[id] == text { model.drafts[id] = nil }
+                    .focused($composing).lineLimit(1...6).padding(.horizontal, 6).disabled(retry || model.operating.contains(id))
+                HStack {
+                    if id.isEmpty {
+                        Picker("运行时", selection: $model.runtime) {
+                            Text("Codex").tag("codex")
+                            ForEach(model.snapshot?.installed ?? [], id: \.self) { runtime in
+                                Text(runtime == "agy" ? "Antigravity" : "DSH").tag(runtime)
                             }
-                        }
-                    } else {
-                        Task { await model.send(in: id) }
+                        }.disabled(retry)
                     }
+                    Spacer()
+                    Button {
+                        if steer, let turn = session?.turn_id, let text = model.drafts[id] {
+                            Task {
+                                await model.perform(in: id) { api in
+                                    try await api.steer(thread: id, turn: turn, text: text)
+                                    if model.drafts[id] == text { model.drafts[id] = nil }
+                                }
+                            }
+                        } else {
+                            Task { await model.send(in: id) }
+                        }
+                    } label: {
+                        if steer || retry {
+                            Text(steer ? "插话" : sending ? "发送中" : "重试")
+                        } else {
+                            Image(systemName: "arrow.up.circle.fill").font(.largeTitle)
+                        }
+                    }
+                    .accessibilityLabel(steer ? "插话" : retry ? "重试" : "发送")
+                    .disabled(busy || (active && !retry && !steer) ||
+                              model.drafts[id, default: ""].trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                 }
-                .buttonStyle(.borderedProminent)
-                .disabled(busy || (active && !retry && !steer) ||
-                          model.drafts[id, default: ""].trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
             }
-        }.padding(.horizontal).padding(.vertical, 10).background(.bar)
+            .padding(10)
+            .background(Color.secondary.opacity(0.10), in: RoundedRectangle(cornerRadius: 22))
+        }.padding(.horizontal).padding(.vertical, 10).background(.background)
     }
 }
 

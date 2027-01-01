@@ -92,7 +92,8 @@ struct JournalView: View {
     var body: some View {
         NavigationStack(path: $path) {
             VStack(spacing: 0) {
-                TabHeading(title: "随笔", detail: countLabel) {
+                HStack(spacing: 8) {
+                    WikiSearchField(placeholder: "搜索随笔标题或正文", query: $query)
                     if let book {
                         Menu {
                             Picker("排序", selection: Bindable(book).sort) {
@@ -102,9 +103,7 @@ struct JournalView: View {
                             Image(systemName: "arrow.up.arrow.down").font(.title3).frame(width: 44, height: 44)
                         }.accessibilityLabel("排序")
                     }
-                }
-                WikiSearchField(placeholder: "搜索随笔标题或正文", query: $query)
-                    .padding(.horizontal, 20).padding(.vertical, 12)
+                }.padding(.horizontal, 20).padding(.vertical, 12)
                 if let error {
                     Button(error + "  重试") { Task { await load() } }.font(.footnote).padding(.horizontal)
                 }
@@ -142,11 +141,6 @@ struct JournalView: View {
             }
         }
         .toolbar(path.isEmpty ? .visible : .hidden, for: .tabBar)
-    }
-
-    private var countLabel: String? {
-        guard let book, query.isEmpty else { return nil }
-        return "\(Set(book.rows.map(\.id)).union(book.drafts.keys).count) 篇"
     }
 
     private func load() async {
