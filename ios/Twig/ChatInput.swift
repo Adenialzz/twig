@@ -9,31 +9,11 @@ struct ChatInput: View {
     @State private var pickingDocument = false
     @State private var pickingModel = false
     @State private var restriction: String?
-    @State private var options: [ModelOption] = []
-    @State private var loadError: String?
-    @State private var loading = false
 
     private var runtime: String { id.isEmpty ? model.runtime : session?.runtime ?? "codex" }
     private var choice: Generation {
         if let draft = model.choices[id] { return draft }
-        let state = model.snapshot
-        let defaults = state?.cli_defaults?[runtime]
-        let codex = runtime == "codex"
-        let tier = session?.service_tier ?? state?.service_tier
-        return Generation(model: session?.model ?? (codex ? state?.model : defaults?.model),
-                          effort: session?.effort ?? (codex ? state?.effort : defaults?.effort),
-                          fast: codex ? ["priority", "fast"].contains(tier ?? "") : nil)
-    }
-
-    private var selected: ModelOption? {
-        let name = choice.model
-        return options.first { name == nil ? $0.selected == true : $0.model == name }
-    }
-
-    private var caption: String {
-        let name = selected?.name ?? (runtime == "dsh" ? nil : choice.model) ?? "选择模型"
-        guard let effort = choice.effort, runtime != "agy" else { return name }
-        return name + " · " + effort.capitalized
+        return model.snapshot?.generation(runtime, session: session) ?? Generation()
     }
 
     var body: some View {
@@ -62,24 +42,10 @@ struct ChatInput: View {
             if expanded {
                 HStack(spacing: 4) {
                     attach
-                    if id.isEmpty {
-                        Picker("Harness", selection: $model.runtime) {
-                            Text("Codex").tag("codex")
-                            ForEach(model.snapshot?.installed ?? [], id: \.self) { runtime in
-                                Text(runtime == "agy" ? "Antigravity" : "DSH").tag(runtime)
-                            }
-                        }.fixedSize().disabled(retry)
-                    } else {
-                        Text(runtime == "codex" ? "Codex" : runtime == "agy" ? "Antigravity" : "DSH")
-                            .foregroundStyle(.secondary)
-                    }
-                    Button { pickingModel = true } label: {
-                        HStack(spacing: 4) {
-                            if choice.fast == true { Image(systemName: "bolt.fill") }
-                            Text(caption).lineLimit(1).truncationMode(.middle)
-                            Image(systemName: "chevron.down").font(.caption2)
-                        }.frame(minHeight: 44)
-                    }.accessibilityLabel("模型与推理强度").accessibilityValue(caption).disabled(active || retry)
+                    GenerationControls(api: model.client, state: model.snapshot,
+                        runtime: id.isEmpty ? $model.runtime : .constant(runtime), choice: choice,
+                        pickingModel: $pickingModel, canSwitch: id.isEmpty, locked: active || retry,
+                        onDismiss: { composing = true }, chooseGeneration: { model.choices[id] = $0 })
                     Spacer(minLength: 0)
                     send
                 }.font(.subheadline)
@@ -95,16 +61,9 @@ struct ChatInput: View {
                 }
             }
         }
-        .sheet(isPresented: $pickingModel, onDismiss: { composing = true }) {
-            settings.presentationDetents([.medium, .large])
-        }
         .alert("暂时无法引用资料", isPresented: Binding(
             get: { restriction != nil }, set: { if !$0 { restriction = nil } }
         )) { Button("好") {} } message: { Text(restriction ?? "") }
-        .task(id: "\(runtime)-\(model.snapshot?.model_versions?[runtime] ?? 0)") {
-            options = []
-            await load(refresh: false)
-        }
     }
 
     private var attach: some View {
@@ -142,13 +101,70 @@ struct ChatInput: View {
         .disabled((steer && model.attachments[id] != nil) || busy || (active && !retry && !steer) ||
                   model.drafts[id, default: ""].trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
     }
+}
+
+struct GenerationControls: View {
+    let api: TwigClient?
+    let state: Workbench?
+    @Binding var runtime: String
+    let choice: Generation
+    @Binding var pickingModel: Bool
+    let canSwitch, locked: Bool
+    var onDismiss: () -> Void = {}
+    let chooseGeneration: (Generation) -> Void
+    var spread = false
+    @State private var options: [ModelOption] = []
+    @State private var loadError: String?
+    @State private var loading = false
+
+    private var selected: ModelOption? {
+        let name = choice.model
+        return options.first { name == nil ? $0.selected == true : $0.model == name }
+    }
+
+    private var caption: String {
+        let name = selected?.name ?? (runtime == "dsh" ? nil : choice.model) ?? "选择模型"
+        guard let effort = choice.effort, runtime != "agy" else { return name }
+        return name + " · " + effort.capitalized
+    }
+
+    var body: some View {
+        HStack(spacing: 4) {
+            if canSwitch {
+                Picker("Harness", selection: $runtime) {
+                    Text("Codex").tag("codex")
+                    ForEach(state?.installed ?? [], id: \.self) { runtime in
+                        Text(runtime == "agy" ? "Antigravity" : "DSH").tag(runtime)
+                    }
+                }.pickerStyle(.menu).labelsHidden().fixedSize().disabled(locked)
+            } else {
+                Text(runtime == "codex" ? "Codex" : runtime == "agy" ? "Antigravity" : "DSH")
+                    .foregroundStyle(.secondary)
+            }
+            if spread { Spacer(minLength: 8) }
+            Button { pickingModel = true } label: {
+                HStack(spacing: 4) {
+                    if choice.fast == true { Image(systemName: "bolt.fill") }
+                    Text(caption).lineLimit(1).truncationMode(.middle)
+                    Image(systemName: "chevron.down").font(.caption2)
+                }.frame(minHeight: 44)
+            }.accessibilityLabel("模型与推理强度").accessibilityValue(caption).disabled(locked)
+        }
+        .sheet(isPresented: $pickingModel, onDismiss: onDismiss) {
+            settings.presentationDetents([.medium, .large])
+        }
+        .task(id: "\(runtime)-\(state?.model_versions?[runtime] ?? 0)") {
+            options = []
+            await load(refresh: false)
+        }
+    }
 
     private func load(refresh: Bool) async {
         let harness = runtime
         loading = true
         loadError = nil
         do {
-            let items = try await model.client?.models(harness, refresh: refresh) ?? []
+            let items = try await api?.models(harness, refresh: refresh) ?? []
             guard !Task.isCancelled, harness == runtime else { return }
             options = items
         } catch {
@@ -161,8 +177,8 @@ struct ChatInput: View {
     private func choose(_ item: ModelOption, effort: String? = nil, fast: Bool? = nil) {
         let level = effort ?? (runtime == "codex" && item.efforts?.contains(choice.effort ?? "") == true
                                ? choice.effort : item.default_effort)
-        model.choices[id] = Generation(model: item.model, effort: runtime == "agy" ? nil : level,
-            fast: runtime == "codex" ? item.fast_tier != nil && (fast ?? choice.fast ?? false) : nil)
+        chooseGeneration(Generation(model: item.model, effort: runtime == "agy" ? nil : level,
+            fast: runtime == "codex" ? item.fast_tier != nil && (fast ?? choice.fast ?? false) : nil))
     }
 
     private var modelChoices: [ModelOption] {
@@ -218,7 +234,7 @@ struct ChatInput: View {
                     }
                 }
             }
-            .disabled(active || retry)
+            .disabled(locked)
             .navigationTitle("模型与推理强度").navigationBarTitleDisplayMode(.inline)
             .toolbar { Button("完成") { pickingModel = false } }
         }

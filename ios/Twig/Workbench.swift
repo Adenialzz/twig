@@ -96,6 +96,15 @@ struct Workbench: Decodable {
     let requests: [Prompt]
 
     var waiting: [Session] { sessions.filter { $0.state == "waiting" } }
+
+    func generation(_ runtime: String, session: Session? = nil) -> Generation {
+        let defaults = cli_defaults?[runtime]
+        let codex = runtime == "codex"
+        let tier = session?.service_tier ?? service_tier
+        return Generation(model: session?.model ?? (codex ? model : defaults?.model),
+                          effort: session?.effort ?? (codex ? effort : defaults?.effort),
+                          fast: codex ? ["priority", "fast"].contains(tier ?? "") : nil)
+    }
     var running: [Session] { sessions.filter { $0.state != "waiting" && active.contains($0.id) } }
     var recent: [Session] {
         Array(sessions.lazy.filter { $0.archived != true && ["completed", "failed", "interrupted"].contains($0.state) }.prefix(8))
@@ -124,7 +133,7 @@ struct Workbench: Decodable {
     }
 }
 
-struct Generation: Decodable {
+struct Generation: Codable, Equatable {
     var model, effort: String?
     var fast: Bool?
 }

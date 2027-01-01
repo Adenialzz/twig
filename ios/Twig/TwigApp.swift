@@ -60,7 +60,14 @@ struct RootView: View {
                             showMenu = false
                         }
                     }
-                    .sheet(isPresented: $collecting) { CollectLink(api: api) }
+                    .sheet(isPresented: $collecting) {
+                        CollectLink(api: api, state: state) { thread in
+                            collecting = false
+                            showingHistory = false
+                            model.selectedID = thread
+                            tab = 2
+                        }
+                    }
                     .sheet(isPresented: $writing) {
                         NoteView(api: api) {
                             writing = false

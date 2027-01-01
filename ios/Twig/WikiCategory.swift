@@ -172,13 +172,34 @@ struct WikiPage: View {
 
 struct CollectLink: View {
     let api: TwigClient
+    let state: Workbench
+    let opened: (String) -> Void
+    private struct Selection: Codable, Equatable {
+        var runtime: String
+        var choice: Generation
+    }
+    @State private var selection: Selection
+    @State private var pickingModel = false
     @Environment(\.dismiss) private var dismiss
     @State private var link = ""
     @State private var detail = ""
     @State private var busy = false
     @State private var error: String?
     @State private var requestID = UUID().uuidString
-    @State private var sent = false
+
+    init(api: TwigClient, state: Workbench, opened: @escaping (String) -> Void) {
+        self.api = api
+        self.state = state
+        self.opened = opened
+        let saved = UserDefaults.standard.data(forKey: "collect." + api.origin.absoluteString)
+        if let saved, let previous = try? JSONDecoder().decode(Selection.self, from: saved),
+           previous.runtime == "codex" || state.installed.contains(previous.runtime) {
+            _selection = State(initialValue: previous)
+        } else {
+            _selection = State(initialValue: Selection(runtime: "codex", choice: state.generation("codex")))
+        }
+    }
+
     private var valid: Bool {
         guard let url = URL(string: link), ["https", "http"].contains(url.scheme), url.host != nil else { return false }
         return true
@@ -194,10 +215,24 @@ struct CollectLink: View {
                         #endif
                         .autocorrectionDisabled()
                     TextField("补充说明（可选）", text: $detail, axis: .vertical)
-                } footer: { Text("提交后会在工作台启动 Wiki 收录任务。") }
+                }
+                Section {
+                    GenerationControls(api: api, state: state, runtime: Binding(
+                        get: { selection.runtime }, set: { selection = Selection(runtime: $0, choice: state.generation($0)) }
+                    ), choice: selection.choice, pickingModel: $pickingModel, canSwitch: true, locked: busy,
+                       chooseGeneration: { selection.choice = $0 }, spread: true)
+                        .font(.subheadline).buttonStyle(.borderless)
+                        .listRowInsets(EdgeInsets(top: 2, leading: 6, bottom: 2, trailing: 16))
+                } footer: { Text("提交后将打开工作台中的收录会话。") }
                 if let error { Text(error).foregroundStyle(.red) }
             }
             .onChange(of: [link, detail]) { requestID = UUID().uuidString }
+            .onChange(of: selection) { requestID = UUID().uuidString }
+            .onChange(of: state.model) {
+                if !busy && selection.runtime == "codex" && selection.choice.model == nil {
+                    selection.choice = state.generation("codex")
+                }
+            }
             .disabled(busy).interactiveDismissDisabled(busy)
             .navigationTitle("收录外部资料")
             .toolbar {
@@ -209,14 +244,18 @@ struct CollectLink: View {
                         Task {
                             defer { busy = false }
                             do {
-                                _ = try await api.send(Outgoing(thread_id: nil, text: text, workspace: "Wiki", client_message_id: requestID))
-                                sent = true
+                                let choice = selection.choice
+                                let data = try JSONEncoder().encode(selection)
+                                let thread = try await api.send(Outgoing(thread_id: nil, text: text, workspace: "Wiki",
+                                    runtime: selection.runtime, model: choice.model, effort: choice.effort,
+                                    fast: choice.fast, client_message_id: requestID))
+                                UserDefaults.standard.set(data, forKey: "collect." + api.origin.absoluteString)
+                                opened(thread)
                             } catch { self.error = error.localizedDescription }
                         }
-                    }.disabled(!valid || busy || sent)
+                    }.disabled(!valid || busy)
                 }
             }
-            .alert("已在工作台启动收录任务", isPresented: $sent) { Button("好") { dismiss() } }
         }
     }
 }
