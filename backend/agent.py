@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import copy
+import hashlib
 import json
 import re
 from pathlib import Path
@@ -11,6 +12,7 @@ import threading
 import time
 from uuid import uuid4
 
+from backend.file_writes import write_files
 from backend.runtimes import ADAPTERS, agy_models, agy_skills, dsh_catalog, dsh_models
 from backend.workbench.catalogs import ModelCatalog, ProjectRegistry
 from backend.workbench.checks import WikiChecks
@@ -50,6 +52,7 @@ class AgentService:
         self.action_lock = threading.Lock()
         self.condition = threading.Condition(threading.RLock())
         self.completed_count = self.failed_count = 0
+        self.push = None
         self.changes = Changes()
         self.loaded = set()
         self.requests = {}
@@ -400,6 +403,34 @@ class AgentService:
         return self._queue.handle(payload)
 
     def send(self, payload, *, queued=False):
+        if "client_message_id" not in payload:
+            return self._send(payload, queued=queued)
+        key = payload["client_message_id"]
+        if not isinstance(key, str) or not re.fullmatch(r"[a-zA-Z0-9_-]{1,128}", key):
+            raise AgentError("无效的消息编号。")
+        path = self.registry.parent / "receipts" / f"{hashlib.sha256(key.encode()).hexdigest()}.json"
+        digest = hashlib.sha256(json.dumps(payload, sort_keys=True).encode()).hexdigest()
+        # 在调用运行时之前落盘。若进程中途退出，不能推断该轮是否已经执行。
+        with self.condition:
+            if path.exists():
+                receipt = json.loads(path.read_text())
+                if receipt["digest"] != digest:
+                    raise AgentError("同一消息编号不能用于不同请求。", 409)
+                if "result" in receipt:
+                    return receipt["result"]
+                if "error" in receipt:
+                    raise AgentError(receipt["error"], receipt["status"])
+                raise AgentError("发送结果尚未确认，请查看会话后再试。", 503)
+            write_files({path: json.dumps({"digest": digest})})
+        try:
+            result = self._send(payload, queued=queued)
+        except AgentError as error:
+            write_files({path: json.dumps({"digest": digest, "error": str(error), "status": error.status})})
+            raise
+        write_files({path: json.dumps({"digest": digest, "result": result})})
+        return result
+
+    def _send(self, payload, *, queued):
         text = payload.get("text", "")
         if not isinstance(text, str) or not text.strip() or len(text) > 60000:
             raise AgentError("请输入 1–60000 字的内容。")
@@ -625,6 +656,8 @@ class AgentService:
                 self.requests[str(message["id"])] = message
                 self.records[thread_id]["state"] = "waiting"
                 self._changed(persist=True)
+                if self.push:
+                    self.push.notify("有任务需要你处理。")
             return
         with self.condition:
             if thread_id not in self.records:
@@ -687,6 +720,8 @@ class AgentService:
                 self._release(thread_id)
                 self._changed(persist=True)
                 self._queue.continue_if_ready(thread_id)
+                if self.push:
+                    self.push.notify("有任务已结束，请查看工作台。")
 
     def answer(self, payload):
         key = str(payload.get("request_id"))
@@ -695,6 +730,12 @@ class AgentService:
             if not request:
                 raise AgentError("这个请求已失效，请刷新会话。", 409)
             params, method = request["params"], request["method"]
+            if "thread_id" in payload:
+                tid = params["threadId"]
+                turn = self.records[tid].get("turn_id")
+                if (payload["thread_id"] != tid or payload.get("stream_id") != self.changes.stream_id
+                        or not turn or payload.get("turn_id") != turn or params.get("turnId", turn) != turn):
+                    raise AgentError("会话或轮次已变化，请刷新后再回答。", 409)
             decision = payload.get("decision")
             if method == "item/tool/requestUserInput":
                 answers = payload.get("answers", {})

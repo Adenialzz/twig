@@ -102,6 +102,49 @@ class AgentTests(unittest.TestCase):
         with self.agent.condition:
             self.assertTrue(self.agent.condition.wait_for(lambda: not self.agent.active, timeout=2))
 
+    def test_retry_after_lost_send_response(self):
+        tid = self.start()
+        self.finish(tid)
+        payload = dict(thread_id=tid, text="继续", client_message_id="phone-1")
+        result = self.agent.send(payload)
+        self.assertEqual(result, {"thread_id": tid})
+        self.assertEqual(self.agent.send(payload), result)
+        self.assertEqual(self.agent.rpc.next_turn, 2)
+        with self.assertRaisesRegex(AgentError, "不同请求"):
+            self.agent.send(dict(payload, text="新问题"))
+        self.agent.close()
+        restored = AgentService(self.root, FakeRPC)
+        self.addCleanup(restored.close)
+        self.assertEqual(restored.send(payload), result)
+        self.assertIsNone(restored.rpc)
+
+    def test_incomplete_send_receipt(self):
+        payload = dict(text="继续", client_message_id="phone-2")
+        with patch.object(self.agent, "_send", side_effect=RuntimeError("中断")) as send:
+            with self.assertRaises(RuntimeError):
+                self.agent.send(payload)
+            with self.assertRaisesRegex(AgentError, "尚未确认"):
+                self.agent.send(payload)
+            send.assert_called_once()
+
+    def test_concurrent_send_receipt(self):
+        payload = dict(text="继续", client_message_id="phone-3")
+        started, release = threading.Event(), threading.Event()
+
+        def dispatch(*args, **kwargs):
+            started.set()
+            release.wait(timeout=3)
+            return {"thread_id": "thread-1"}
+
+        with patch.object(self.agent, "_send", side_effect=dispatch) as send, ThreadPoolExecutor(1) as pool:
+            first = pool.submit(self.agent.send, payload)
+            self.assertTrue(started.wait(timeout=2))
+            with self.assertRaisesRegex(AgentError, "尚未确认"):
+                self.agent.send(payload)
+            release.set()
+            self.assertEqual(first.result(), self.agent.send(payload))
+            send.assert_called_once()
+
     def test_queue_edits_dispatch_and_steer(self):
         tid = self.start()
         def queue(action, **args):
@@ -524,6 +567,24 @@ class AgentTests(unittest.TestCase):
         self.assertFalse(self.agent.active)
         self.assertEqual(self.agent.state()["sessions"][0]["state"], "interrupted")
         self.assertFalse(self.agent.connected)
+
+    def test_phone_answer_is_bound_to_the_displayed_request(self):
+        thread = self.start()
+        self.agent._message({"id": 7, "method": "item/tool/requestUserInput", "params": {
+            "threadId": thread, "turnId": "1", "questions": [{"id": "scope", "question": "范围？"}]}})
+        state = self.agent.state(thread)
+        phone = dict(thread_id=thread, stream_id=state["stream_id"], turn_id="1",
+                     request_id="7", answers={"scope": "全文"})
+        for key in ("stream_id", "thread_id", "turn_id"):
+            with self.subTest(key=key), self.assertRaises(AgentError) as error:
+                self.agent.answer({**phone, key: "other"})
+            self.assertEqual(error.exception.status, 409)
+        self.assertFalse(self.agent.rpc.answers)
+        self.agent.answer({"request_id": 7, "answers": {"scope": "第一章"}})
+        with self.assertRaisesRegex(AgentError, "失效"):
+            self.agent.answer(phone)
+        self.assertEqual(len(self.agent.rpc.answers), 1)
+        self.assertFalse(self.agent.state(thread)["requests"])
 
     def test_pending_requests_require_explicit_valid_response(self):
         thread = self.start()

@@ -1,0 +1,116 @@
+// !$*UTF8*$!
+{
+    archiveVersion = 1;
+    classes = {};
+    objectVersion = 77;
+    objects = {
+        AAAAAAAAAAAAAAAAAAAAAAA1 = {
+            isa = PBXProject;
+            buildConfigurationList = AAAAAAAAAAAAAAAAAAAAAA12;
+            developmentRegion = "zh-Hans";
+            knownRegions = ("zh-Hans", Base,);
+            mainGroup = AAAAAAAAAAAAAAAAAAAAAAA2;
+            productRefGroup = AAAAAAAAAAAAAAAAAAAAAAA3;
+            preferredProjectObjectVersion = 77;
+            projectDirPath = "";
+            projectRoot = "";
+            targets = (AAAAAAAAAAAAAAAAAAAAAAA4, AAAAAAAAAAAAAAAAAAAAAA16,);
+        };
+        AAAAAAAAAAAAAAAAAAAAAAA2 = { isa = PBXGroup; children = (AAAAAAAAAAAAAAAAAAAAAAA5, AAAAAAAAAAAAAAAAAAAAAA22, AAAAAAAAAAAAAAAAAAAAAAA3,); sourceTree = "<group>"; };
+        AAAAAAAAAAAAAAAAAAAAAAA3 = { isa = PBXGroup; children = (AAAAAAAAAAAAAAAAAAAAAAA6, AAAAAAAAAAAAAAAAAAAAAA21,); name = Products; sourceTree = "<group>"; };
+        AAAAAAAAAAAAAAAAAAAAAAA4 = {
+            isa = PBXNativeTarget;
+            buildConfigurationList = AAAAAAAAAAAAAAAAAAAAAA15;
+            buildPhases = (AAAAAAAAAAAAAAAAAAAAAAA7, AAAAAAAAAAAAAAAAAAAAAAA8, AAAAAAAAAAAAAAAAAAAAAAA9, AAAAAAAAAAAAAAAAAAAAAA32,);
+            buildRules = ();
+            dependencies = (AAAAAAAAAAAAAAAAAAAAAA30,);
+            fileSystemSynchronizedGroups = (AAAAAAAAAAAAAAAAAAAAAAA5,);
+            name = Twig;
+            productName = Twig;
+            productReference = AAAAAAAAAAAAAAAAAAAAAAA6;
+            productType = "com.apple.product-type.application";
+        };
+        AAAAAAAAAAAAAAAAAAAAAAA5 = { isa = PBXFileSystemSynchronizedRootGroup; path = Twig; sourceTree = "<group>"; };
+        AAAAAAAAAAAAAAAAAAAAAAA6 = { isa = PBXFileReference; explicitFileType = wrapper.application; path = Twig.app; sourceTree = BUILT_PRODUCTS_DIR; };
+        AAAAAAAAAAAAAAAAAAAAAAA7 = { isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
+        AAAAAAAAAAAAAAAAAAAAAAA8 = { isa = PBXFrameworksBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
+        AAAAAAAAAAAAAAAAAAAAAAA9 = { isa = PBXResourcesBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
+        AAAAAAAAAAAAAAAAAAAAAA10 = { isa = XCBuildConfiguration; name = Debug; buildSettings = { TWIG_BUNDLE_ID = com.adenialzz.twig; SDKROOT = iphoneos; IPHONEOS_DEPLOYMENT_TARGET = 17.0; SWIFT_VERSION = 5.0; SWIFT_OPTIMIZATION_LEVEL = "-Onone"; }; };
+        AAAAAAAAAAAAAAAAAAAAAA11 = { isa = XCBuildConfiguration; name = Release; buildSettings = { TWIG_BUNDLE_ID = com.adenialzz.twig; SDKROOT = iphoneos; IPHONEOS_DEPLOYMENT_TARGET = 17.0; SWIFT_VERSION = 5.0;  }; };
+        AAAAAAAAAAAAAAAAAAAAAA12 = { isa = XCConfigurationList; buildConfigurations = (AAAAAAAAAAAAAAAAAAAAAA10, AAAAAAAAAAAAAAAAAAAAAA11,); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release; };
+        AAAAAAAAAAAAAAAAAAAAAA13 = { isa = XCBuildConfiguration; name = Debug; buildSettings = {
+            PRODUCT_BUNDLE_IDENTIFIER = "$(TWIG_BUNDLE_ID)";
+            PRODUCT_NAME = "$(TARGET_NAME)";
+            CODE_SIGN_STYLE = Automatic;
+            CURRENT_PROJECT_VERSION = 1;
+            MARKETING_VERSION = 0.1;
+            TARGETED_DEVICE_FAMILY = 1;
+            INFOPLIST_FILE = Info.plist;
+            GENERATE_INFOPLIST_FILE = YES;
+            INFOPLIST_KEY_UILaunchScreen_Generation = YES;
+            INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
+ SWIFT_OPTIMIZATION_LEVEL = "-Onone"; }; };
+        AAAAAAAAAAAAAAAAAAAAAA14 = { isa = XCBuildConfiguration; name = Release; buildSettings = {
+            PRODUCT_BUNDLE_IDENTIFIER = "$(TWIG_BUNDLE_ID)";
+            PRODUCT_NAME = "$(TARGET_NAME)";
+            CODE_SIGN_STYLE = Automatic;
+            CURRENT_PROJECT_VERSION = 1;
+            MARKETING_VERSION = 0.1;
+            TARGETED_DEVICE_FAMILY = 1;
+            INFOPLIST_FILE = Info.plist;
+            GENERATE_INFOPLIST_FILE = YES;
+            INFOPLIST_KEY_UILaunchScreen_Generation = YES;
+            INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
+  }; };
+        AAAAAAAAAAAAAAAAAAAAAA15 = { isa = XCConfigurationList; buildConfigurations = (AAAAAAAAAAAAAAAAAAAAAA13, AAAAAAAAAAAAAAAAAAAAAA14,); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release; };
+        AAAAAAAAAAAAAAAAAAAAAA16 = { isa = PBXNativeTarget;
+            buildConfigurationList = AAAAAAAAAAAAAAAAAAAAAA19;
+            buildPhases = (AAAAAAAAAAAAAAAAAAAAAA20,);
+            buildRules = ();
+            dependencies = ();
+            name = TwigShare;
+            productName = TwigShare;
+            productReference = AAAAAAAAAAAAAAAAAAAAAA21;
+            productType = "com.apple.product-type.app-extension"; };
+        AAAAAAAAAAAAAAAAAAAAAA17 = { isa = XCBuildConfiguration; name = Debug; buildSettings = {
+            PRODUCT_BUNDLE_IDENTIFIER = "$(TWIG_BUNDLE_ID).share";
+            PRODUCT_NAME = "$(TARGET_NAME)";
+            CODE_SIGN_STYLE = Automatic;
+            CURRENT_PROJECT_VERSION = 1;
+            MARKETING_VERSION = 0.1;
+            TARGETED_DEVICE_FAMILY = 1;
+            APPLICATION_EXTENSION_API_ONLY = YES;
+            SKIP_INSTALL = YES;
+            INFOPLIST_FILE = ShareInfo.plist;
+            GENERATE_INFOPLIST_FILE = YES;
+        }; };
+        AAAAAAAAAAAAAAAAAAAAAA18 = { isa = XCBuildConfiguration; name = Release; buildSettings = {
+            PRODUCT_BUNDLE_IDENTIFIER = "$(TWIG_BUNDLE_ID).share";
+            PRODUCT_NAME = "$(TARGET_NAME)";
+            CODE_SIGN_STYLE = Automatic;
+            CURRENT_PROJECT_VERSION = 1;
+            MARKETING_VERSION = 0.1;
+            TARGETED_DEVICE_FAMILY = 1;
+            APPLICATION_EXTENSION_API_ONLY = YES;
+            SKIP_INSTALL = YES;
+            INFOPLIST_FILE = ShareInfo.plist;
+            GENERATE_INFOPLIST_FILE = YES;
+        }; };
+        AAAAAAAAAAAAAAAAAAAAAA19 = { isa = XCConfigurationList; buildConfigurations = (AAAAAAAAAAAAAAAAAAAAAA17, AAAAAAAAAAAAAAAAAAAAAA18,); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release; };
+        AAAAAAAAAAAAAAAAAAAAAA20 = { isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (AAAAAAAAAAAAAAAAAAAAAA26, AAAAAAAAAAAAAAAAAAAAAA27, AAAAAAAAAAAAAAAAAAAAAA28, AAAAAAAAAAAAAAAAAAAAAA29,); runOnlyForDeploymentPostprocessing = 0; };
+        AAAAAAAAAAAAAAAAAAAAAA21 = { isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; path = TwigShare.appex; sourceTree = BUILT_PRODUCTS_DIR; };
+        AAAAAAAAAAAAAAAAAAAAAA22 = { isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Share/ShareController.swift; sourceTree = SOURCE_ROOT; };
+        AAAAAAAAAAAAAAAAAAAAAA26 = { isa = PBXBuildFile; fileRef = AAAAAAAAAAAAAAAAAAAAAA22; };
+        AAAAAAAAAAAAAAAAAAAAAA23 = { isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Twig/TwigClient.swift; sourceTree = SOURCE_ROOT; };
+        AAAAAAAAAAAAAAAAAAAAAA27 = { isa = PBXBuildFile; fileRef = AAAAAAAAAAAAAAAAAAAAAA23; };
+        AAAAAAAAAAAAAAAAAAAAAA24 = { isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Twig/Library.swift; sourceTree = SOURCE_ROOT; };
+        AAAAAAAAAAAAAAAAAAAAAA28 = { isa = PBXBuildFile; fileRef = AAAAAAAAAAAAAAAAAAAAAA24; };
+        AAAAAAAAAAAAAAAAAAAAAA25 = { isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Twig/Workbench.swift; sourceTree = SOURCE_ROOT; };
+        AAAAAAAAAAAAAAAAAAAAAA29 = { isa = PBXBuildFile; fileRef = AAAAAAAAAAAAAAAAAAAAAA25; };
+        AAAAAAAAAAAAAAAAAAAAAA30 = { isa = PBXTargetDependency; target = AAAAAAAAAAAAAAAAAAAAAA16; targetProxy = AAAAAAAAAAAAAAAAAAAAAA31; };
+        AAAAAAAAAAAAAAAAAAAAAA31 = { isa = PBXContainerItemProxy; containerPortal = AAAAAAAAAAAAAAAAAAAAAAA1; proxyType = 1; remoteGlobalIDString = AAAAAAAAAAAAAAAAAAAAAA16; remoteInfo = TwigShare; };
+        AAAAAAAAAAAAAAAAAAAAAA32 = { isa = PBXCopyFilesBuildPhase; buildActionMask = 2147483647; dstPath = ""; dstSubfolderSpec = 13; files = (AAAAAAAAAAAAAAAAAAAAAA33,); name = "Embed App Extensions"; runOnlyForDeploymentPostprocessing = 0; };
+        AAAAAAAAAAAAAAAAAAAAAA33 = { isa = PBXBuildFile; fileRef = AAAAAAAAAAAAAAAAAAAAAA21; settings = { ATTRIBUTES = (RemoveHeadersOnCopy,); }; };
+    };
+    rootObject = AAAAAAAAAAAAAAAAAAAAAAA1;
+}

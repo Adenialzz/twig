@@ -20,6 +20,12 @@ fetch-arxiv = "cli.fetch_arxiv:main"
 zhihu-html-to-markdown = "cli.zhihu_html_to_markdown:main"
 get-doc = "cli.get_doc:main"
 
+[project.optional-dependencies]
+push = [
+    "httpx[http2]>=0.28",
+    "pyjwt[crypto]>=2.10",
+]
+
 [tool.setuptools]
 packages = ["cli", "backend", "backend.workbench"]
 

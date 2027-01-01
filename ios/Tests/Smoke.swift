@@ -1,0 +1,98 @@
+import Foundation
+
+@main
+struct Smoke {
+    static func main() async throws {
+        let client = try TwigClient(address: CommandLine.arguments[1])
+        do {
+            _ = try await client.state(nil)
+            fatalError("未授权访问成功")
+        } catch let error as ServerError where error.status == 401 {}
+        try await client.login(password: "测试+&=%")
+        let remote = try TwigClient(address: "https://example.org/")
+        precondition(remote.origin.absoluteString == "https://example.org")
+        let initial = try await client.library()
+        let note = Note(title: "跨端测试", content: "TwigOfflineSample 离线正文")
+        let created = try await client.create(note, library: initial.library_id)
+        let retry = try await client.create(note, library: initial.library_id)
+        let library = try await client.library()
+        precondition(created.id == retry.id && library.documents.count == 1)
+        let hits = try await client.search("TwigOfflineSample")
+        precondition(hits.first?.doc_id == created.id)
+        let copy = try await client.offlineCopy(created, in: library)
+        precondition(copy.card.contains("跨端测试") && copy.source?.contains("离线正文") == true)
+        let folder = URL(filePath: CommandLine.arguments[2]).appending(path: "offline")
+        try copy.save(in: folder)
+        let files = try SavedArticle.all(in: folder)
+        precondition(files.first?.source == copy.source)
+        let list = try await client.state(nil)
+        let id = list.sessions[0].id
+        precondition(list.recent.first?.id == id && list.workspaces.contains("Demo"))
+        let workspace = Workspace()
+        workspace.client = client
+        workspace.drafts[id] = "继续"
+        await workspace.send(in: id)
+        precondition(workspace.pending[id] != nil && workspace.drafts[id] == "继续")
+        await workspace.send(in: id)
+        precondition(workspace.pending[id] == nil && workspace.drafts[id] == nil)
+        workspace.path = [id]
+        let watch = Task { await workspace.watch(client, thread: id) }
+        while workspace.snapshot?.thread?.turns.last?.items.last?.text != "开始同步" {
+            try await Task.sleep(for: .milliseconds(20))
+        }
+        precondition(workspace.snapshot?.thread?.turns.count == 2)
+        watch.cancel()
+        await watch.value
+        let active = try await client.state(id)
+        precondition(active.running.first?.canSteer == true)
+        do {
+            try await client.steer(thread: id, turn: "1", text: "过期")
+            fatalError("过期插话被接受")
+        } catch let error as ServerError where error.status == 409 {}
+        try await client.steer(thread: id, turn: "2", text: "先确认")
+        workspace.drafts[id] = "未发送的补充"
+        let resumed = Task { await workspace.watch(client, thread: id) }
+        while workspace.snapshot?.requests.isEmpty != false {
+            try await Task.sleep(for: .milliseconds(20))
+        }
+        let waiting = workspace.snapshot!
+        precondition(workspace.drafts[id] == "未发送的补充")
+        precondition(waiting.waiting.first?.id == id && waiting.running.isEmpty)
+        let prompt = waiting.requests[0]
+        let answers = ["scope": "全文", "style": "简洁"]
+        do {
+            try await client.answer(prompt, turn: "2", stream: "old", answers: answers)
+            fatalError("旧服务的回答被接受")
+        } catch let error as ServerError where error.status == 409 {}
+        try await client.answer(prompt, turn: "2", stream: waiting.stream_id, answers: answers)
+        while workspace.snapshot?.requests.isEmpty != true {
+            try await Task.sleep(for: .milliseconds(20))
+        }
+        resumed.cancel()
+        await resumed.value
+        precondition(workspace.snapshot?.running.first?.id == id)
+        do {
+            try await client.answer(prompt, turn: "2", stream: waiting.stream_id, answers: answers)
+            fatalError("回答被重复执行")
+        } catch let error as ServerError where error.status == 409 {}
+        workspace.project = "Demo"
+        workspace.drafts[""] = "手机新建会话"
+        await workspace.send(in: "")
+        precondition(workspace.pending[""] != nil)
+        await workspace.send(in: "")
+        let updated = try await client.state(workspace.path.last)
+        precondition(updated.running.count == 2 && updated.waiting.isEmpty)
+        precondition(updated.sessions.first { $0.id == workspace.path.last }?.workspace == "Demo")
+        do {
+            try await client.stop(thread: id, turn: "1")
+            fatalError("过期停止被接受")
+        } catch let error as ServerError where error.status == 409 {}
+        try await client.stop(thread: id, turn: "2")
+        try await client.logout()
+        do {
+            _ = try await client.state(nil)
+            fatalError("退出后仍能访问")
+        } catch let error as ServerError where error.status == 401 {}
+        print("Wiki、笔记、搜索、离线副本、登录、续聊、重试、增量、插话、追问、新建会话、停止与退出验证通过")
+    }
+}

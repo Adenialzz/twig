@@ -248,6 +248,7 @@ fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
         None::<&str>,
     )?;
     let browser = MenuItem::with_id(app, "browser", "在浏览器中打开", true, None::<&str>)?;
+    let mobile = MenuItem::with_id(app, "mobile", "手机连接…", true, None::<&str>)?;
     let tools = MenuItem::with_id(app, "tools", "查看运行环境…", true, None::<&str>)?;
     let owner = if service.child.is_some() {
         "桌面端启动"
@@ -269,7 +270,9 @@ fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     let line = PredefinedMenuItem::separator(app)?;
     let menu = Menu::with_items(
         app,
-        &[&status, &line, &show, &search, &browser, &tools, &quit],
+        &[
+            &status, &line, &show, &search, &browser, &mobile, &tools, &quit,
+        ],
     )?;
     TrayIconBuilder::new()
         .icon(app.default_window_icon().unwrap().clone())
@@ -279,6 +282,23 @@ fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
             "show" => reveal(app, false),
             "search" => reveal(app, true),
             "browser" => open(&url),
+            "mobile" => {
+                let result = std::env::current_exe().and_then(|path| {
+                    Command::new(path.with_file_name("TwigMobile"))
+                        .current_dir(service::root())
+                        .spawn()
+                });
+                match result {
+                    Ok(mut child) => {
+                        thread::spawn(move || {
+                            let _ = child.wait();
+                        });
+                    }
+                    Err(error) => {
+                        message(&format!("无法打开手机连接：{error}")).show();
+                    }
+                }
+            }
             "tools" => {
                 message(&diagnostics).show();
             }

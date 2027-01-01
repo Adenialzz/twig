@@ -53,3 +53,7 @@ src-tauri/gen/
 
 # Keep the optional personal fetcher outside the application history.
 /.agents/skills/zhihu/
+
+# iOS
+ios/**/xcuserdata/
+ios/DerivedData/

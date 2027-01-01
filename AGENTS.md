@@ -121,6 +121,18 @@ arXiv HTML 快照使用 `uv run fetch-arxiv <URL或编号> --doc-id <ID>`（`cli
 
 阅读页「阅读笔记」（`web/src/reader/Summary.tsx`、`backend/summaries.py`，读写 `wiki/summaries/<doc_id>.md`）与「记一篇笔记 / 编辑原文」（`web/src/reader/NoteForm.tsx`、`backend/notes.py`、`backend/source_editor.py`）共用 `MarkdownEditor.tsx`、`useAutosave.ts` 与按需加载的 Milkdown 可视编辑器（固定 `@milkdown/kit 7.23.0` 与 `remark-math 6.0.0`）。写作与编辑通过 `backend/file_writes.py` 原子替换与 `wiki_write_lock` 跨进程锁落盘，失败自动回滚；复用本机请求检查、Agent 操作锁与正文哈希冲突校验。阅读笔记由用户维护，Agent 不得覆盖。完整编辑器契约、原地编辑与回归测试细则见 [docs/editor-architecture.md](docs/editor-architecture.md)。
 
+### iPhone 局域网原型
+
+`ios/Twig.xcodeproj` 使用 SwiftUI 和 iOS 17，源码在 `ios/Twig/`。客户端复用现有登录、会话快照、SSE 增量和长轮询协议。恢复前台先取完整状态，不自动重放写请求。发送时为每条消息生成 `client_message_id`，重试沿用原编号和请求体。后端将请求摘要和回执保存在知识库的 `.agent-wiki/receipts/`，未确认的请求不重复执行。无编号的调用沿用原发送流程。
+
+任务中心从会话状态分组，进入会话后按需订阅该会话的历史和追问。手机回答普通追问时附带服务实例、会话和轮次标识，由后端在处理请求的同一把锁内校验。插话和停止须绑定用户看到的轮次。审批和机密追问留在 Mac 上处理。
+
+Wiki 列表与搜索复用现有接口，在线阅读在临时 WKWebView 中打开相同来源的阅读器。分享扩展 `ios/Share/` 使用独立登录。桌面端菜单启动 `src-tauri/MobileSettings.swift`，通过仅当前用户可读写的 `.agent-wiki/mobile.sock` 控制 `backend/mobile.py`。管理操作不开放 HTTP 接口。动态监听仅绑定选定的局域网地址，复用主服务的 AgentService。关闭前撤销全部远程登录。
+
+在 Mac 上运行 `uv run python -m tests.ios_smoke`，使用 Swift 客户端、临时知识库、模拟远程连接和 FakeRPC 验证协议。`uv run --extra push python -m unittest discover -s tests` 包含模拟推送测试。真机安装与跨端验收见 README 和 [iOS 说明](docs/ios.md)，协议测试不能代替真机验证。
+
 ### 网络与局域网安全边界
+
+`--proxy-login` 只配合 HTTPS 的 `--public-origin` 使用，监听回环且所有业务入口要求登录，与 `--lan` 互斥。可选 APNs 推送绑定访问会话，设备注销、撤销或过期时移除订阅。通知不携带项目、会话标题和对话内容。
 
 服务默认仅监听回环地址（HTTP/1.1 Keep-Alive + Gzip + `/api/library` ETag）。单独使用 `--public-origin` 时保持回环监听且免密码，用于 `tailscale serve` 等本机私有反向代理，继续校验 Host、Origin 与写请求标记。显式启用 `--lan` 时，远程连接使用本次启动设置的密码登录后可使用完整功能，Session 带 TTL 并自动清理。静态资源、读取和写入接口共用认证入口，本机免登录同时检查连接来源与 Host。使用 `--lan --public-origin` 接受指定 HTTP/HTTPS 转发地址时，所有入口均须密码登录（包括回环连接），HTTPS 来源自动为 Cookie 添加 `Secure`。

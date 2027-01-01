@@ -22,6 +22,7 @@ from backend.desktop import follow_parent, publish
 from backend.agent import AgentError, AgentService
 from backend.workbench.stream import cursor, serve_events
 from backend.lan import LanLogin, LOGIN_PAGE
+from backend.mobile import mobile_settings
 from backend.search import SearchIndex
 from backend.annotations import annotations, recent_annotations
 from backend.journal import journal
@@ -280,7 +281,8 @@ class Handler(SimpleHTTPRequestHandler):
                 raise AgentError("密码表单大小无效。", 400)
             fields = parse_qs(self.rfile.read(int(length)).decode())
             try:
-                token = lan.login(fields.get("password", [""])[0], self.client_address[0])
+                token = lan.login(fields.get("password", [""])[0], self.client_address[0],
+                                  fields.get("device", ["浏览器"])[0])
             except AgentError as error:
                 self._login_page(str(error), error.status)
                 return
@@ -464,6 +466,12 @@ class Handler(SimpleHTTPRequestHandler):
                 raise AgentError("请求必须是 JSON。") from None
             if not isinstance(payload, dict):
                 raise AgentError("请求必须是 JSON 对象。")
+            if path == "/api/push":
+                if not getattr(self.server, "lan", None) or not self.server.agent.push:
+                    raise AgentError("主机未配置 Apple 推送。", 503)
+                self.server.lan.subscribe(self.headers.get("Cookie", ""), payload.get("token"))
+                self._json({"ok": True})
+                return
             if path == "/api/annotations":
                 self._json(annotations(ROOT, payload.get("key"), payload))
                 return
@@ -510,6 +518,7 @@ class Handler(SimpleHTTPRequestHandler):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description="启动本地知识库 Web UI（阅读、图谱与 Codex 对话）")
     parser.add_argument("--lan", action="store_true", help="允许局域网设备使用密码登录")
+    parser.add_argument("--proxy-login", action="store_true", help="仅监听回环地址，对 HTTPS 反向代理强制密码登录")
     parser.add_argument("--public-origin", metavar="URL", help="反向代理或 Tailscale Serve 的对外 HTTP(S) 地址；单独使用时仅监听 127.0.0.1 且免密码")
     parser.add_argument("--desktop-child", action="store_true", help=argparse.SUPPRESS)
     args = parser.parse_args()
@@ -531,11 +540,14 @@ if __name__ == "__main__":
                 public_origin += f":{public_port}"
         except ValueError:
             parser.error("--public-origin 应为完整 HTTP(S) 地址，例如 http://192.168.1.20:8080")
+    if args.proxy_login and (args.lan or not (public_origin or "").startswith("https://")):
+        parser.error("--proxy-login 需要 HTTPS --public-origin，且不能同时使用 --lan")
+    authenticated = args.lan or args.proxy_login
     port = int(os.environ.get("AGENTIC_WIKI_WEB_PORT", "8765"))
     if not (PROJECT / "web/dist/index.html").is_file():
         parser.error("前端尚未构建：先运行 npm --prefix web ci，再运行 npm --prefix web run build。")
-    password = getpass.getpass("本次局域网访问密码：") if args.lan else ""
-    if args.lan and not password.strip():
+    password = getpass.getpass("本次访问密码：") if authenticated else ""
+    if authenticated and not password.strip():
         parser.error("局域网访问密码不能为空")
     from contextlib import ExitStack
     with ExitStack() as locks:
@@ -553,11 +565,12 @@ if __name__ == "__main__":
         server.app_root = PROJECT
         server.fixed_library = fixed_library
         server.public_origin = public_origin
-        if args.lan:
+        if authenticated:
             if public_origin:
                 print(f"转发访问地址：{public_origin}（所有入口均需登录）", flush=True)
             server.lan = LanLogin(password, server.server_port)
             del password
+        if args.lan:
             try:
                 addresses = socket.gethostbyname_ex(socket.gethostname())[2]
             except OSError:
@@ -566,18 +579,23 @@ if __name__ == "__main__":
                 if not address.startswith("127."):
                     print(f"局域网入口：http://{address}:{port}", flush=True)
             print(f"其他设备请使用本机局域网 IPv4 地址及端口 {port} 登录。", flush=True)
-        elif public_origin:
+        elif public_origin and not authenticated:
             print(f"转发访问地址：{public_origin}（仅监听 127.0.0.1，免密码）", flush=True)
         server.agent = AgentService(ROOT, program=PROJECT)
-        with publish(PROJECT, server, locked=True) if sys.platform == "darwin" else nullcontext():
-            if args.desktop_child:
-                threading.Thread(target=follow_parent, args=(server, sys.stdin.buffer), daemon=True).start()
-            threading.Thread(target=lambda: SEARCH.warm(search_data()), daemon=True).start()
-            print(f"知识库阅读器：http://127.0.0.1:{port}", flush=True)
-            try:
-                server.serve_forever()
-            except KeyboardInterrupt:
-                pass
-            finally:
-                server.agent.close()
-                server.server_close()
+        if authenticated and os.environ.get("TWIG_APNS_KEY"):
+            from backend.push import ApplePush
+            server.agent.push = ApplePush(server.lan)
+            locks.callback(server.agent.push.close)
+        locks.callback(server.server_close)
+        locks.callback(server.agent.close)
+        if sys.platform == "darwin":
+            locks.enter_context(publish(PROJECT, server, locked=True))
+            locks.enter_context(mobile_settings(server, PROJECT))
+        if args.desktop_child:
+            threading.Thread(target=follow_parent, args=(server, sys.stdin.buffer), daemon=True).start()
+        threading.Thread(target=lambda: SEARCH.warm(search_data()), daemon=True).start()
+        print(f"知识库阅读器：http://127.0.0.1:{port}", flush=True)
+        try:
+            server.serve_forever()
+        except KeyboardInterrupt:
+            pass
