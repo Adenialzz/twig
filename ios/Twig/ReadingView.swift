@@ -153,17 +153,7 @@ struct ReadingView: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar(.hidden, for: .tabBar)
             .toolbar(.hidden, for: .navigationBar)
-            .simultaneousGesture(
-                DragGesture(minimumDistance: 18, coordinateSpace: .local)
-                    .onEnded { drag in
-                        // 仅从正文左侧留白起手，保留表格、代码块和图片的横向交互。
-                        let dx = drag.translation.width
-                        guard !controls.overlay, drag.startLocation.x <= 24,
-                              dx > abs(drag.translation.height) * 1.5,
-                              dx >= 72 || drag.predictedEndTranslation.width >= 140 else { return }
-                        dismiss()
-                    }
-            )
+            .background(ReaderPopGesture(blocked: controls.overlay))
             #endif
             .sheet(isPresented: $formatting) { settings }
             .sheet(isPresented: $editingSource) {
@@ -295,3 +285,54 @@ struct ReadingView: View {
         }.presentationDetents([.medium, .large])
     }
 }
+
+#if os(iOS)
+// 自定义阅读栏隐藏了导航栏。仅在阅读页接管返回手势的开始条件，转场仍由系统驱动。
+private struct ReaderPopGesture: UIViewControllerRepresentable {
+    let blocked: Bool
+
+    func makeUIViewController(context: Context) -> Controller { Controller() }
+    func updateUIViewController(_ controller: Controller, context: Context) {
+        controller.blocked = blocked
+    }
+
+    final class Controller: UIViewController, UIGestureRecognizerDelegate {
+        var blocked = false
+        private var restore: [() -> Void] = []
+
+        override func viewDidAppear(_ animated: Bool) {
+            super.viewDidAppear(animated)
+            guard let nav = navigationController, restore.isEmpty else { return }
+            attach(nav.interactivePopGestureRecognizer)
+            if #available(iOS 26, *) { attach(nav.interactiveContentPopGestureRecognizer) }
+        }
+
+        private func attach(_ gesture: UIGestureRecognizer?) {
+            guard let gesture else { return }
+            let enabled = gesture.isEnabled
+            restore.append { [weak gesture, weak delegate = gesture.delegate, weak self] in
+                guard let gesture, gesture.delegate === self else { return }
+                gesture.delegate = delegate
+                gesture.isEnabled = enabled
+            }
+            gesture.delegate = self
+            gesture.isEnabled = true
+        }
+
+        override func viewDidDisappear(_ animated: Bool) {
+            super.viewDidDisappear(animated)
+            restore.forEach { $0() }
+            restore.removeAll()
+        }
+
+        func gestureRecognizer(_ gesture: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
+            !blocked && touch.location(in: gesture.view).x <= 24
+        }
+
+        func gestureRecognizerShouldBegin(_ gesture: UIGestureRecognizer) -> Bool {
+            guard let nav = navigationController else { return false }
+            return !blocked && nav.viewControllers.count > 1 && nav.transitionCoordinator == nil
+        }
+    }
+}
+#endif
