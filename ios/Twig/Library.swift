@@ -108,8 +108,8 @@ struct ReadingNote: Codable {
 }
 
 extension TwigClient {
-    func readingNote(_ id: String, library: String) async throws -> ReadingNote {
-        let url = origin.appending(path: "api/summary").appending(queryItems: [.init(name: "doc_id", value: id)])
+    func readingNote(_ id: String, library: String, original: Bool = false) async throws -> ReadingNote {
+        let url = origin.appending(path: original ? "api/source" : "api/summary").appending(queryItems: [.init(name: "doc_id", value: id)])
         var request = URLRequest(url: url)
         request.setValue(library, forHTTPHeaderField: "X-Wiki-Library")
         let (data, response) = try await session.data(for: request)
@@ -117,8 +117,8 @@ extension TwigClient {
         return try JSONDecoder().decode(ReadingNote.self, from: data)
     }
 
-    func saveReadingNote(_ note: ReadingNote, id: String, library: String) async throws {
+    func saveReadingNote(_ note: ReadingNote, id: String, library: String, original: Bool = false) async throws {
         let payload = ["doc_id": id, "body": note.body, "revision": note.revision]
-        _ = try await post("api/summary", JSONEncoder().encode(payload), library: library)
+        _ = try await post(original ? "api/source" : "api/summary", JSONEncoder().encode(payload), library: library)
     }
 }

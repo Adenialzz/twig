@@ -4,15 +4,17 @@ struct ReadingNoteEditor: View {
     let api: TwigClient
     let doc: Article
     let library: String
+    var editsSource = false
+    var onSaved: () -> Void = {}
+    @State private var editor = MarkdownSession()
     @Environment(\.dismiss) private var dismiss
     @State private var original: ReadingNote?
     @State private var draft = ""
     @State private var error: String?
     @State private var busy = false
     @State private var confirmDiscard = false
-    @FocusState private var focused: Bool
 
-    private var changed: Bool { original != nil && draft != original?.body }
+    private var changed: Bool { editor.pending || (original != nil && draft != original?.body) }
 
     var body: some View {
         NavigationStack {
@@ -21,15 +23,14 @@ struct ReadingNoteEditor: View {
                 Divider()
                 if let error { Text(error).font(.callout).foregroundStyle(.red) }
                 if original != nil {
-                    TextEditor(text: $draft).focused($focused).disabled(busy)
-                        .accessibilityLabel("阅读笔记正文")
+                    MarkdownField(session: editor, text: $draft, focus: !editsSource && draft.isEmpty).disabled(busy)
                 } else if error != nil {
                     Button("重新读取") { Task { await load() } }
                 } else { ProgressView() }
                 Spacer(minLength: 0)
             }
             .padding(.horizontal)
-            .navigationTitle("阅读笔记")
+            .navigationTitle(editsSource ? "编辑原文" : "阅读笔记")
             #if os(iOS)
             .navigationBarTitleDisplayMode(.inline)
             #endif
@@ -43,6 +44,10 @@ struct ReadingNoteEditor: View {
                         Button("放弃修改", role: .destructive) { dismiss() }
                     }
                 }
+                ToolbarItem(placement: .topBarTrailing) {
+                    Menu { MarkdownModeButton(session: editor, text: $draft) } label: { Image(systemName: "ellipsis") }
+                        .disabled(busy || original == nil)
+                }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("保存") { Task { await save() } }.disabled(busy || !changed)
                 }
@@ -54,10 +59,9 @@ struct ReadingNoteEditor: View {
     private func load() async {
         error = nil
         do {
-            let note = try await api.readingNote(doc.id, library: library)
+            let note = try await api.readingNote(doc.id, library: library, original: editsSource)
             draft = note.body
             original = note
-            focused = true
         } catch { self.error = error.localizedDescription }
     }
 
@@ -65,8 +69,10 @@ struct ReadingNoteEditor: View {
         guard let original, !busy else { return }
         busy = true
         defer { busy = false }
+        guard await editor.commit($draft) else { return }
         do {
-            try await api.saveReadingNote(ReadingNote(body: draft, revision: original.revision), id: doc.id, library: library)
+            try await api.saveReadingNote(ReadingNote(body: draft, revision: original.revision), id: doc.id, library: library, original: editsSource)
+            onSaved()
             dismiss()
         } catch { self.error = error.localizedDescription }
     }

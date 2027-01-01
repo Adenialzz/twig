@@ -93,6 +93,7 @@ struct ReadingView: View {
     @State private var controls = ReadingControls()
     @State private var formatting = false
     @State private var editing = false
+    @State private var editingSource = false
     @State private var saving = false
 
     private var dark: Bool { paper == "深色" || (paper == "跟随系统" && scheme == .dark) }
@@ -168,6 +169,11 @@ struct ReadingView: View {
                 ToolbarItem(placement: .primaryAction) { more }
             }
             .sheet(isPresented: $formatting) { settings }
+            .sheet(isPresented: $editingSource) {
+                ReadingNoteEditor(api: api, doc: doc, library: library.library_id, editsSource: true) {
+                    controls.webView?.reload()
+                }
+            }
             .sheet(isPresented: $editing) {
                 ReadingNoteEditor(api: api, doc: doc, library: library.library_id)
                     .presentationDetents([.medium, .large])
@@ -209,6 +215,9 @@ struct ReadingView: View {
 
     private var more: some View {
         Menu {
+            if doc.doc_type == "user_note" {
+                Button("编辑原文", systemImage: "pencil") { editingSource = true }
+            }
             Button("排版", systemImage: "textformat.size") { formatting = true }
             if controls.hasRelated {
                 Button("关联资料", systemImage: "link") { controls.perform("related") }

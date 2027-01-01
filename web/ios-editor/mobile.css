@@ -1,0 +1,33 @@
+html {
+  color-scheme: light dark;
+  --ink: CanvasText; --ink-4: #949899; --accent: #0b714d; --accent-soft: #31836826;
+  --line: #8a929530; --line-strong: #8a929565; --bg-sunken: #838a9014; --bg-elev: Canvas;
+  --code-bg: #848d9415; --danger: #d54538; --radius-sm: 9px; --text-sm: 15px; --text-xs: 13px;
+  --font-mono: ui-monospace, monospace; --editor-min-height: 100vh; --editor-padding: 0px;
+  font: 18px/1.65 -apple-system, sans-serif; -webkit-text-size-adjust: 100%;
+}
+@media (prefers-color-scheme: dark) {html {--accent: #69c4a1}}
+* {box-sizing:border-box}
+body {margin:0; color:var(--ink)}
+.visual-editor {padding:6px 0 64px; caret-color:var(--accent)}
+.visual-editor p {margin:0 0 .85em}
+.visual-editor h1,.visual-editor h2,.visual-editor h3 {line-height:1.35; margin:1.1em 0 .45em}
+.visual-editor h1 {font-size:1.47em}
+.visual-editor h2 {font-size:1.3em}
+.visual-editor h3 {font-size:1.12em}
+.visual-editor > :first-child {margin-top:0}
+a {color:var(--accent)}
+blockquote {border-left:3px solid var(--accent); padding-left:14px; margin:1em 0; color:GrayText}
+ul,ol {padding-left:1.45em}
+li {margin:.26em 0}
+.visual-editor .editor-task>input {width:18px; height:18px; margin:0; align-self:flex-start; margin-top:6px}
+pre,code {font:15px/1.55 var(--font-mono); background:var(--code-bg); border-radius:5px; padding:2px 4px}
+pre {padding:12px}
+button,input,textarea {font:inherit;color:inherit}
+button {border:0; background:transparent; padding:0}
+.editor-math.block,.editor-diagram,.tableWrapper {overflow-x:auto}
+.visual-editor .editor-inplace-source {font-size:16px}
+.visual-editor th,.visual-editor td {padding:5px; font-size:16px}
+hr {border:0; border-top:1px solid var(--line-strong)}
+.visual-editor table {margin:0 0 .9em}
+.visual-editor pre code {background:none;padding:0}

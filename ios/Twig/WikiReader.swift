@@ -11,26 +11,31 @@ struct NoteView: View {
     @State private var error: String?
     @State private var busy = false
     @State private var pending: Note?
+    @State private var editor = MarkdownSession()
 
     var body: some View {
         NavigationStack {
             VStack {
                 TextField("标题（可选）", text: $title).font(.headline)
                 Divider()
-                TextEditor(text: $text)
+                MarkdownField(session: editor, text: $text, focus: true)
                 if let error { Text(error).foregroundStyle(.red) }
             }
             .padding().disabled(busy)
             .navigationTitle("记一篇笔记")
-            .interactiveDismissDisabled(busy || !text.isEmpty)
+            .interactiveDismissDisabled(busy || editor.pending || !text.isEmpty)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("取消") { dismiss() }.disabled(busy) }
+                ToolbarItem(placement: .topBarTrailing) {
+                    Menu { MarkdownModeButton(session: editor, text: $text) } label: { Image(systemName: "ellipsis") }
+                }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("保存") {
                         busy = true
-                        if pending?.title != title || pending?.content != text { pending = Note(title: title, content: text) }
                         Task {
                             defer { busy = false }
+                            guard await editor.commit($text) else { return }
+                            if pending?.title != title || pending?.content != text { pending = Note(title: title, content: text) }
                             do { _ = try await api.create(pending!, library: library); done() }
                             catch { self.error = error.localizedDescription }
                         }

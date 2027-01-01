@@ -48,6 +48,16 @@ struct Smoke {
         try copy.save(in: folder)
         let files = try SavedArticle.all(in: folder)
         precondition(files.first?.source == copy.source)
+        let source = try await client.readingNote(created.id, library: library.library_id, original: true)
+        let markdown = ReadingNote(body: "## 小标题\n\n**正文**\n\n- [x] 完成\n", revision: source.revision)
+        try await client.saveReadingNote(markdown, id: created.id, library: library.library_id, original: true)
+        let updatedSource = try await client.readingNote(created.id, library: library.library_id, original: true)
+        let summary = try await client.readingNote(created.id, library: library.library_id)
+        precondition(updatedSource.body.contains(markdown.body.trimmingCharacters(in: .newlines)) && summary.body == stored.body)
+        do {
+            try await client.saveReadingNote(source, id: created.id, library: library.library_id, original: true)
+            fatalError("旧版本不应覆盖笔记原文")
+        } catch let error as ServerError where error.status == 409 {}
         let list = try await client.state(nil)
         let id = list.sessions[0].id
         precondition(list.recent.first?.id == id && list.workspaces.contains("Demo"))

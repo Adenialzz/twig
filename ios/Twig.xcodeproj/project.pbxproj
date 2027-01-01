@@ -120,6 +120,7 @@
 				AAAAAAAAAAAAAAAAAAAAAAA7 /* Sources */,
 				AAAAAAAAAAAAAAAAAAAAAAA8 /* Frameworks */,
 				AAAAAAAAAAAAAAAAAAAAAAA9 /* Resources */,
+				AAAAAAAAAAAAAAAAAAAAAA40 /* Bundle Markdown editor */,
 				AAAAAAAAAAAAAAAAAAAAAA32 /* Embed App Extensions */,
 			);
 			buildRules = (
@@ -170,6 +171,26 @@
 			runOnlyForDeploymentPostprocessing = 0;
 		};
 /* End PBXResourcesBuildPhase section */
+
+/* Begin PBXShellScriptBuildPhase section */
+		AAAAAAAAAAAAAAAAAAAAAA40 /* Bundle Markdown editor */ = {
+			isa = PBXShellScriptBuildPhase;
+			alwaysOutOfDate = 1;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			inputPaths = (
+			);
+			name = "Bundle Markdown editor";
+			outputPaths = (
+				"$(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/MobileEditor/Editor.js",
+				"$(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/MobileEditor/Editor.css",
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+			shellPath = /bin/sh;
+			shellScript = "/bin/sh \"$SRCROOT/build-editor.sh\"";
+		};
+/* End PBXShellScriptBuildPhase section */
 
 /* Begin PBXSourcesBuildPhase section */
 		AAAAAAAAAAAAAAAAAAAAAA20 /* Sources */ = {
