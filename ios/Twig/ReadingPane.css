@@ -1,6 +1,6 @@
 :root {
   --module-bar: 0px !important;
-  --bg: var(--paper, #fbfaf6) !important;
+  --bg: var(--paper, #ffffff) !important;
   --font-serif: "New York", Georgia, "Songti SC", serif !important;
   -webkit-text-size-adjust: 100%;
 }

@@ -102,11 +102,11 @@ struct ReadingView: View {
     private var dark: Bool { paper == "深色" || (paper == "跟随系统" && scheme == .dark) }
     private var style: ReadingStyle {
         ReadingStyle(dark: dark, serif: serif, size: size, leading: leading,
-                     paper: dark ? "#151715" : paper == "纯白" ? "#ffffff" : "#fbfaf6")
+                     paper: dark ? "#151715" : paper == "暖白" ? "#fbfaf6" : "#ffffff")
     }
     private var background: Color {
         dark ? Color(red: 0.082, green: 0.09, blue: 0.082) :
-            paper == "纯白" ? .white : Color(red: 0.984, green: 0.98, blue: 0.965)
+            paper == "暖白" ? Color(red: 0.984, green: 0.98, blue: 0.965) : .white
     }
     private var immersed: Bool { controls.hidden && !voiceOver && !controls.overlay }
     private var version: String {
