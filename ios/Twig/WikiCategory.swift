@@ -75,17 +75,16 @@ private extension Array where Element == Article {
 struct WikiCategory: View {
     let api: TwigClient
     let library: Library
-    let history: WikiHistory
-    let title, type: String
+    let type, term: String
+    let open: (Article) -> Void
     @State private var topic = ""
     @State private var collection = ""
     @State private var resource = ""
-    @State private var query = ""
-    @State private var sort = "最近更新"
-    @State private var selected: Article?
-    private var term: String { query.trimmingCharacters(in: .whitespacesAndNewlines) }
+    @State private var browseSort = "最近更新"
+    @State private var searchSort = "相关度"
 
     var body: some View {
+        let sort = term.isEmpty ? browseSort : searchSort
         let docs = library.documents.filter { $0.doc_type == type }
         let filtered = docs.filter {
             (topic.isEmpty || $0.topics?.contains(topic) == true) &&
@@ -122,7 +121,7 @@ struct WikiCategory: View {
                     if term.isEmpty { Text("\(filtered.count) 篇").foregroundStyle(.secondary) }
                     Spacer()
                     Menu {
-                        Picker("排序", selection: $sort) {
+                        Picker("排序", selection: term.isEmpty ? $browseSort : $searchSort) {
                             if !term.isEmpty { Text("相关度").tag("相关度") }
                             ForEach(["最近更新", "最近收录", "标题排序"], id: \.self) { Text($0).tag($0) }
                         }
@@ -132,7 +131,7 @@ struct WikiCategory: View {
                 if term.isEmpty {
                     if filtered.isEmpty { Text("没有匹配的资料").foregroundStyle(.secondary).padding() }
                     ForEach(filtered.ordered(sort)) { doc in
-                        WikiRow(title: doc.title) { selected = doc } detail: {
+                        WikiRow(title: doc.title) { open(doc) } detail: {
                             VStack(alignment: .leading, spacing: 6) {
                                 if let summary = library.summaries[doc.id] { Text(summary).lineLimit(2) }
                                 Text(doc.dateLabel).font(.caption)
@@ -141,19 +140,11 @@ struct WikiCategory: View {
                     }
                 } else {
                     WikiResults(api: api, library: library, query: term, type: resource.isEmpty ? type : "resource:" + resource,
-                                topic: topic, collection: collection, sort: sort) { selected = $0 }
+                                topic: topic, collection: collection, sort: sort, open: open)
                 }
             }.padding(.horizontal, 18)
         }
-        .wikiSectionTitle(title)
-        .safeAreaInset(edge: .top, spacing: 0) {
-            WikiSearchField(query: $query).padding(.horizontal, 18).padding(.vertical, 6).background(.background)
-        }
         .scrollDismissesKeyboard(.interactively)
-        .onChange(of: term.isEmpty) { _, empty in sort = empty ? "最近更新" : "相关度" }
-        .navigationDestination(item: $selected) { doc in
-            ReadingView(doc: doc, history: history, api: api, library: library, path: "doc/" + doc.id)
-        }
     }
 }
 

@@ -15,11 +15,41 @@ struct Library: Decodable {
     }
     let topics: [Topic]
     let default_library: Bool
-    struct Snapshot: Decodable { let path: String }
+    struct Snapshot: Decodable {
+        struct Translation: Decodable { let path: String }
+        let path: String
+        let translation: Translation?
+    }
     let library_id: String
     let documents: [Article]
     let cards, summaries: [String: String]
     let snapshots: [String: Snapshot]
+
+    func readingVersion(_ doc: Article) -> ReadingVersion {
+        guard doc.doc_type == "external_resource" else { return .source }
+        guard let snapshot = snapshots[doc.id] else { return .card }
+        return snapshot.translation == nil ? .source : .translation
+    }
+}
+
+enum ReadingVersion: String {
+    case card = "", source, translation
+
+    var suffix: String {
+        switch self {
+        case .card: ""
+        case .source: "/source"
+        case .translation: "/zh"
+        }
+    }
+
+    var label: String {
+        switch self {
+        case .card: "知识卡片"
+        case .source: "原文"
+        case .translation: "中文译文"
+        }
+    }
 }
 
 struct SearchResult: Decodable {

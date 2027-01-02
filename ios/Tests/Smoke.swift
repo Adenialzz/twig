@@ -3,6 +3,13 @@ import Foundation
 @main
 struct Smoke {
     static func main() async throws {
+        let fixture = #"{"topics":[],"default_library":true,"library_id":"test","documents":[],"cards":{},"summaries":{},"snapshots":{"zh":{"path":"source.md","translation":{"path":"translation.zh.md"}},"en":{"path":"source.md"}}}"#
+        let versions = try JSONDecoder().decode(Library.self, from: Data(fixture.utf8))
+        for (id, suffix) in [("zh", "/zh"), ("en", "/source"), ("missing", "")] {
+            let doc = Article(doc_id: id, title: id, source: "", doc_type: "external_resource", updated_at: nil,
+                              ingested_at: nil, resource_type: nil, topics: nil, collections: nil)
+            precondition(versions.readingVersion(doc).suffix == suffix)
+        }
         let client = try TwigClient(address: CommandLine.arguments[1])
         do {
             _ = try await client.state(nil)
@@ -27,6 +34,7 @@ struct Smoke {
         let retry = try await client.create(note, library: initial.library_id)
         let library = try await client.library()
         precondition(created.id == retry.id && library.documents.count == 1)
+        precondition(library.readingVersion(created) == .source)
         let hits = try await client.search("TwigOfflineSample")
         precondition(hits.first?.doc_id == created.id)
         let notes = try await client.search("TwigOfflineSample", type: "user_note")

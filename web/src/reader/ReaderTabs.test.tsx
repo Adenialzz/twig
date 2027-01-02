@@ -114,11 +114,11 @@ it('keeps one sidebar and preserves its filters across tab changes and closing t
   const historyLength=history.length;
   fireEvent.change(screen.getByLabelText('按资料类型筛选'),{target:{value:'article'}});
   await screen.findByRole('heading',{name:'专题文章',level:2});
-  expect(location.pathname).toBe('/doc/def456');
+  expect(location.pathname).toBe('/doc/def456/source');
   expect(history.length).toBe(historyLength);
   expect(screen.getAllByRole('tab')).toHaveLength(2);
   toggleList();
-  fireEvent.click(screen.getByRole('tab',{name:/原文 ·/}));
+  fireEvent.click(screen.getByRole('tab',{name:/原文 · 测试笔记/}));
   expect(document.getElementById('reader')).toBe(first);
   toggleList();
   expect(screen.getByRole('region',{name:'资料列表'})).toBe(list);

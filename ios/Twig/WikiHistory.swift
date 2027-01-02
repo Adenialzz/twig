@@ -6,23 +6,8 @@ struct WikiRead: Codable, Identifiable {
     let at: Date
     let fraction: Double
     var positions: [String: Double]?
-    var suffix: String {
-        switch view {
-        case "source": return "/source"
-        case "translation": return "/zh"
-        case "reading-note": return "/note"
-        default: return ""
-        }
-    }
-    var label: String {
-        switch view {
-        case "source": return "原文"
-        case "translation": return "中文译文"
-        case "reading-note": return "阅读笔记"
-        default: return "知识卡片"
-        }
-    }
-    var progress: String? {
+    func progress(for version: ReadingVersion) -> String? {
+        let fraction = version.rawValue == view ? self.fraction : positions?[version.rawValue] ?? 0
         guard fraction > 0 else { return nil }
         return fraction >= 0.95 ? "已读完" : fraction.formatted(.percent.precision(.fractionLength(0)))
     }

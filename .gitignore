@@ -57,3 +57,5 @@ src-tauri/gen/
 # iOS
 ios/**/xcuserdata/
 ios/DerivedData/
+!/ios/Twig/Assets.xcassets/
+!/ios/Twig/Assets.xcassets/**/*.png

@@ -1,3 +1,4 @@
+import {readingRoute} from '../library';
 import {Queue} from './Queue';
 import {SessionRow} from './SessionRow';
 import {ProjectDialog} from './ProjectDialog';
@@ -332,7 +333,7 @@ export function AgentPage({onDeleted,onProject,library,route,draft,onDraft,onAcc
         }}>
           <div className="agent-transcript-inner">
             {(error||connectionError)&&<div className="agent-error" role="alert">{error||connectionError}</div>}
-            {context&&<div className="agent-context">围绕资料提问：<a href={href({doc:context.doc_id})}>{context.title} ↗</a></div>}
+            {context&&<div className="agent-context">围绕资料提问：<a href={href(readingRoute(library,context))}>{context.title} ↗</a></div>}
             {loadingThread&&!visibleTurns.length&&!error&&!connectionError&&<div className="agent-loading-thread" role="status"><span className="thinking-dots" aria-hidden="true"><i/><i/><i/></span>正在载入会话…</div>}
             <Messages agent={names[runtime]} workspace={workspace} turns={visibleTurns} library={library} onFillPrompt={fillPrompt} onOpenFile={openFile}/>
             {thinking&&<div className="agent-thinking" role="status">

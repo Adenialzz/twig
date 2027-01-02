@@ -1,22 +1,23 @@
 import SwiftUI
 
-private enum Shortcut: String, CaseIterable, Identifiable {
-    case resources = "外部资料", articles = "专题文章", notes = "笔记"
+private enum Shortcut: String {
     case graph = "关系图谱", annotations = "批注与阅读笔记", offline = "离线阅读"
-    var id: String { rawValue }
-    var symbol: String {
+}
+
+private enum HomeSection: String, CaseIterable {
+    case all = "全部", resources = "外部资料", articles = "专题文章", notes = "笔记"
+
+    var type: String {
         switch self {
-        case .resources: "books.vertical"
-        case .articles: "doc.text"
-        case .notes: "square.and.pencil"
-        case .graph: "point.3.connected.trianglepath.dotted"
-        case .annotations: "underline"
-        case .offline: "arrow.down.circle"
+        case .all: ""
+        case .resources: "external_resource"
+        case .notes: "user_note"
+        case .articles: "article"
         }
     }
 }
 
-private enum HomeSection: String, CaseIterable {
+private enum Overview: String {
     case reads = "最近阅读", updates = "最近更新", pending = "待整理", topics = "主题"
 }
 
@@ -31,13 +32,15 @@ struct WikiView: View {
     let api: TwigClient
     @State private var library: Library?
     @State private var history: WikiHistory?
-    @State private var section: HomeSection? = .reads
-    @State private var expanded: Set<HomeSection> = []
+    @State private var section: HomeSection? = .resources
+    @State private var lastCategory: HomeSection = .resources
+    @State private var overview: Overview?
     @State private var shortcut: Shortcut?
     @State private var topic: Library.Topic?
     @State private var selected: Article?
     @Binding var refreshWiki: Bool
     @State private var query = ""
+    @FocusState private var searchFocused: Bool
     @State private var error: String?
 
     private var term: String { query.trimmingCharacters(in: .whitespacesAndNewlines) }
@@ -48,18 +51,14 @@ struct WikiView: View {
             if let error {
                 Button(error + "  重试") { Task { await reload() } }.font(.footnote).padding(.horizontal)
             }
-            if let library, let history {
-                if term.isEmpty {
-                    pages(library, history)
-                } else {
-                    ScrollView {
-                        LazyVStack(spacing: 0) {
-                            WikiResults(api: api, library: library, query: term) { selected = $0 }
-                        }.padding(.horizontal, 20)
+            if let library {
+                pages(library)
+                    .onChange(of: term.isEmpty) { _, empty in
+                        section = empty ? lastCategory : .all
                     }
-                    .scrollDismissesKeyboard(.interactively)
-                    .refreshable { await reload() }
-                }
+                    .onChange(of: section) { _, page in
+                        if let page, page != .all { lastCategory = page }
+                    }
             } else {
                 if error == nil { ProgressView().padding() }
                 Spacer()
@@ -71,22 +70,30 @@ struct WikiView: View {
         #endif
         .task(id: refreshWiki) {
             if refreshWiki {
+                searchFocused = false
                 query = ""
-                section = .updates
+                lastCategory = .notes
+                section = .notes
                 await reload()
                 if !Task.isCancelled { refreshWiki = false }
             } else if library == nil { await reload() }
         }
         .navigationDestination(item: $shortcut) { item in
             switch item {
-            case .offline: OfflineView()
+            case .offline: OfflineView().wikiSectionTitle(item.rawValue)
             case .graph, .annotations:
                 WikiPage(api: api, title: item.rawValue, path: item == .graph ? "graph" : "annotations", history: history)
-            default:
-                if let library, let history {
-                    let type = item == .resources ? "external_resource" : item == .articles ? "article" : "user_note"
-                    WikiCategory(api: api, library: library, history: history, title: item.rawValue, type: type)
+            }
+        }
+        .navigationDestination(item: $overview) { page in
+            if let library, let history {
+                ScrollView {
+                    LazyVStack(spacing: 0) {
+                        overviewRows(library, history, page)
+                    }.padding(.horizontal, 20)
                 }
+                .refreshable { await reload() }
+                .wikiSectionTitle(page.rawValue)
             }
         }
         .navigationDestination(item: $topic) { topic in
@@ -94,34 +101,65 @@ struct WikiView: View {
         }
         .navigationDestination(item: $selected) { doc in
             if let library, let history {
-                let suffix = term.isEmpty && section == .reads ? history.reads.first { $0.id == doc.id }?.suffix : nil
-                ReadingView(doc: doc, history: history, api: api, library: library, path: "doc/" + doc.id + (suffix ?? ""))
+                ReadingView(doc: doc, history: history, api: api, library: library, path: "doc/" + doc.id + library.readingVersion(doc).suffix)
             }
         }
     }
 
     private var header: some View {
-        VStack(spacing: 10) {
-            HStack(spacing: 0) {
-                ForEach(Shortcut.allCases) { item in
-                    if item == .graph { Divider().frame(height: 26) }
-                    Button { shortcut = item } label: {
-                        Image(systemName: item.symbol).font(.system(size: 21, weight: .medium))
-                            .frame(maxWidth: .infinity, minHeight: 44).contentShape(Rectangle())
-                    }
-                    .accessibilityLabel(item.rawValue)
-                    .contextMenu { Button(item.rawValue, systemImage: item.symbol) { shortcut = item } }
-                    .disabled(library == nil && item != .offline)
+        let expanded = searchFocused || !query.isEmpty
+        return HStack(spacing: 0) {
+            WikiSearchField(query: $query, focus: $searchFocused)
+                .padding(.trailing, 6)
+            if expanded {
+                Button("取消") {
+                    query = ""
+                    searchFocused = false
                 }
-            }.padding(.horizontal, 20)
-            WikiSearchField(query: $query).padding(.horizontal, 20)
-        }.padding(.top, 8).padding(.bottom, 15)
+                .fixedSize()
+                .frame(minWidth: 44, minHeight: 44)
+                .padding(.trailing, 6)
+            } else {
+                Menu {
+                    Section {
+                        overviewButton(.reads, "clock")
+                        overviewButton(.updates, "clock.arrow.circlepath")
+                        shortcutButton(.offline, "arrow.down.circle")
+                    }
+                    Section {
+                        shortcutButton(.annotations, "underline")
+                        overviewButton(.pending, "tray")
+                    }
+                    Section {
+                        shortcutButton(.graph, "point.3.connected.trianglepath.dotted")
+                        overviewButton(.topics, "folder")
+                    }
+                } label: {
+                    Image(systemName: "ellipsis").font(.title3.bold())
+                        .frame(width: 44, height: 44).contentShape(Rectangle())
+                }
+                .accessibilityLabel("更多")
+            }
+        }
+        .padding(.leading, 20).padding(.trailing, 10).padding(.vertical, 8)
+        .animation(.snappy, value: expanded)
     }
 
-    private func pages(_ library: Library, _ history: WikiHistory) -> some View {
-        VStack(spacing: 0) {
+    private func shortcutButton(_ item: Shortcut, _ symbol: String) -> some View {
+        Button(item.rawValue, systemImage: symbol) { shortcut = item }
+            .disabled(library == nil && item != .offline)
+    }
+
+    private func overviewButton(_ page: Overview, _ symbol: String) -> some View {
+        Button(page.rawValue, systemImage: symbol) { overview = page }
+            .disabled(library == nil)
+    }
+
+    private func pages(_ library: Library) -> some View {
+        let sections = HomeSection.allCases.filter { $0 != .all || !term.isEmpty }
+        return VStack(spacing: 0) {
             HStack(spacing: 0) {
-                ForEach(HomeSection.allCases, id: \.self) { item in
+                ForEach(sections, id: \.self) { item in
                     Button {
                         withAnimation(.snappy) { section = item }
                     } label: {
@@ -136,15 +174,21 @@ struct WikiView: View {
             ScrollViewReader { reader in
                 ScrollView(.horizontal) {
                     HStack(spacing: 0) {
-                        ForEach(HomeSection.allCases, id: \.self) { page in
-                            GeometryReader { viewport in
-                                ScrollView {
-                                    overview(library, history, page, height: viewport.size.height)
-                                        .padding(.horizontal, 20)
+                        ForEach(sections, id: \.self) { page in
+                            Group {
+                                if page == .all {
+                                    ScrollView {
+                                        LazyVStack(spacing: 0) {
+                                            WikiResults(api: api, library: library, query: term) { selected = $0 }
+                                        }.padding(.horizontal, 20)
+                                    }.scrollDismissesKeyboard(.interactively)
+                                } else {
+                                    WikiCategory(api: api, library: library, type: page.type, term: page == section ? term : "") {
+                                        selected = $0
+                                    }
                                 }
-                                .refreshable { await reload() }
-                                .scrollDismissesKeyboard(.interactively)
                             }
+                            .refreshable { await reload() }
                             .containerRelativeFrame(.horizontal)
                             .id(page)
                         }
@@ -163,9 +207,9 @@ struct WikiView: View {
         .overlayPreferenceValue(PageBounds.self) { anchor in
             GeometryReader { proxy in
                 if let anchor, proxy.size.width > 0 {
-                    // 直接读取分页容器的位置，拖动时无需逐帧重算四个列表。
+                    // 直接读取分页容器的位置，拖动时无需逐帧重算所有列表。
                     let bounds = proxy[anchor]
-                    let last = CGFloat(HomeSection.allCases.count - 1)
+                    let last = CGFloat(sections.count - 1)
                     let progress = min(last, max(0, -bounds.minX / proxy.size.width))
                     let slot = (proxy.size.width - 24) / (last + 1)
                     Capsule().fill(twigAccent)
@@ -176,18 +220,19 @@ struct WikiView: View {
         }
     }
 
-    @ViewBuilder private func overview(_ library: Library, _ history: WikiHistory, _ page: HomeSection, height: CGFloat) -> some View {
+    @ViewBuilder private func overviewRows(_ library: Library, _ history: WikiHistory, _ page: Overview) -> some View {
         switch page {
         case .reads:
             let docs = Dictionary(uniqueKeysWithValues: library.documents.map { ($0.id, $0) })
             let reads = history.reads.filter { docs[$0.id] != nil }
-            preview(page, height, reads, empty: "还没有阅读记录") { read in
+            rows(reads, empty: "还没有阅读记录") { read in
                 if let doc = docs[read.id] {
-                    WikiRow(title: doc.title, symbol: read.view.isEmpty ? "square.on.square" : "doc.text") {
+                    let version = library.readingVersion(doc)
+                    WikiRow(title: doc.title, symbol: version == .card ? "square.on.square" : "doc.text") {
                         selected = doc
                     } detail: {
-                        Text(read.label)
-                        if let progress = read.progress { Text("·"); Text(progress).foregroundStyle(twigAccent) }
+                        Text(version.label)
+                        if let progress = read.progress(for: version) { Text("·"); Text(progress).foregroundStyle(twigAccent) }
                         Text("·")
                         TimelineView(.periodic(from: read.at, by: 60)) { context in
                             Text(context.date.timeIntervalSince(read.at) < 60 ? "刚刚" :
@@ -197,13 +242,13 @@ struct WikiView: View {
                 }
             }
         case .updates:
-            preview(page, height, library.documents.sorted(by: Article.latest), empty: "还没有资料") { doc in
+            rows(library.documents.sorted(by: Article.latest), empty: "还没有资料") { doc in
                 WikiRow(title: doc.title) { selected = doc } detail: { Text(doc.dateLabel) }
             }
         case .pending:
             let pending = library.documents.filter { !library.pendingReason($0).isEmpty }
                 .sorted { ($0.ingested_at ?? "") > ($1.ingested_at ?? "") }
-            preview(page, height, pending, empty: "笔记都已整理") { doc in
+            rows(pending, empty: "笔记都已整理") { doc in
                 WikiRow(title: doc.title, symbol: "square.and.pencil") { selected = doc } detail: {
                     Text(library.pendingReason(doc))
                 }
@@ -214,7 +259,7 @@ struct WikiView: View {
                 let a = counts[$0.slug, default: 0], b = counts[$1.slug, default: 0]
                 return a == b ? $0.name.localizedStandardCompare($1.name) == .orderedAscending : a > b
             }
-            preview(page, height, topics, empty: "还没有主题") { item in
+            rows(topics, empty: "还没有主题") { item in
                 WikiRow(title: item.name, symbol: "folder") { topic = item } detail: {
                     Text("\(counts[item.slug, default: 0]) 篇")
                 }
@@ -222,45 +267,14 @@ struct WikiView: View {
         }
     }
 
-    @ViewBuilder private func preview<Item: Identifiable, Row: View>(
-        _ page: HomeSection, _ height: CGFloat, _ items: [Item], empty: String,
+    @ViewBuilder private func rows<Item: Identifiable, Row: View>(
+        _ items: [Item], empty: String,
         @ViewBuilder row: @escaping (Item) -> Row
     ) -> some View {
         if items.isEmpty {
             Text(empty).foregroundStyle(.secondary).padding(30)
-        } else if expanded.contains(page) {
-            LazyVStack(spacing: 0) {
-                ForEach(items, content: row)
-                expansionButton(page)
-            }
         } else {
-            // 只尝试首屏可能放下的条数，按实际行高和按钮高度选择最长的完整列表。
-            let limit = min(items.count, Int(height / 44))
-            ViewThatFits(in: .vertical) {
-                ForEach((0...limit).reversed(), id: \.self) { count in
-                    VStack(spacing: 0) {
-                        ForEach(items.prefix(count), content: row)
-                        Spacer(minLength: 0)
-                        if count < items.count { expansionButton(page) }
-                    }
-                }
-            }
-            .frame(height: height, alignment: .top)
-        }
-    }
-
-    private func expansionButton(_ page: HomeSection) -> some View {
-        let isExpanded = expanded.contains(page)
-        return Button {
-            if isExpanded { expanded.remove(page) } else { expanded.insert(page) }
-        } label: {
-            HStack {
-                Text(isExpanded ? "收起" : "展开全部")
-                Image(systemName: isExpanded ? "chevron.up" : "chevron.down").font(.subheadline)
-            }
-            .padding(.vertical, 16)
-            .frame(maxWidth: .infinity)
-            .contentShape(Rectangle())
+            ForEach(items, content: row)
         }
     }
 
@@ -268,10 +282,7 @@ struct WikiView: View {
         do {
             let data = try await api.library()
             if library?.library_id != data.library_id {
-                let local = WikiHistory(host: api.origin, library: data)
-                history = local
-                expanded.removeAll()
-                section = local.reads.contains { read in data.documents.contains { $0.id == read.id } } ? .reads : .updates
+                history = WikiHistory(host: api.origin, library: data)
             }
             library = data
             error = nil
@@ -313,13 +324,14 @@ struct WikiRow<Detail: View>: View {
 struct WikiSearchField: View {
     var placeholder = "搜索资料"
     @Binding var query: String
-    @FocusState private var searching: Bool
+    var focus: FocusState<Bool>.Binding?
+    @FocusState private var localFocus: Bool
 
     var body: some View {
         HStack(spacing: 8) {
             Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
-            TextField(placeholder, text: $query).focused($searching).submitLabel(.search)
-                .autocorrectionDisabled().onSubmit { searching = false }
+            TextField(placeholder, text: $query).focused(focus ?? $localFocus).submitLabel(.search)
+                .autocorrectionDisabled().onSubmit { (focus ?? $localFocus).wrappedValue = false }
             if !query.isEmpty {
                 Button("清除搜索", systemImage: "xmark.circle.fill") { query = "" }
                     .labelStyle(.iconOnly).foregroundStyle(.secondary)

@@ -138,6 +138,8 @@ it('saves from the card and opens the updated source without a leave warning',as
   history.replaceState(null,'','/notes?sort=title');
   render(<Host/>);
   fireEvent.click(screen.getByRole('heading',{level:3,name:'测试笔记'}));
+  expect(location.pathname).toBe('/doc/abc123/source');
+  fireEvent.click(screen.getByRole('link',{name:'卡片'}));
   expect(location.pathname+location.search).toBe('/doc/abc123');
   fireEvent.click(screen.getByRole('button',{name:'编辑原文'}));
   fireEvent.change(await screen.findByLabelText('正文'),{target:{value:'已保存的新正文'}});

@@ -1,6 +1,6 @@
 import {memo,useMemo,useState} from 'react';
 import {BrandMark,Icon,type IconName} from '../Icon';
-import {byLatestUpdate,date,topicDetail} from '../library';
+import {byLatestUpdate,date,readingRoute,topicDetail} from '../library';
 import {href,navigate} from '../route';
 import {Highlight,Search} from '../Search';
 import type {DocumentView,Library} from '../types';
@@ -49,12 +49,13 @@ const HomeList=memo(function HomeList({library,onShowList}:HomeProps){
     switch(view){
       case '最近阅读':
         return reads.slice(0,limit).map(({doc,read})=>{
-          const progress=readingProgress(read);
-          const version=viewNames[read.view];
+          const target=readingRoute(library,doc);
+          const progress=readingProgress({...read,view:target.view});
+          const version=viewNames[target.view];
           const when=lastRead(read.at);
-          return <a className="home-row" key={doc.doc_id} href={href({doc:doc.doc_id,view:read.view})}
+          return <a className="home-row" key={doc.doc_id} href={href(target)}
             title={doc.title+' · '+version} aria-label={[doc.title,version,progress,when].filter(Boolean).join(' · ')}>
-            <Icon name={viewIcons[read.view]}/>
+            <Icon name={viewIcons[target.view]}/>
             <span className="home-title">{doc.title}</span>
             {progress&&<span className="home-progress">{progress}</span>}
             <time dateTime={read.at}>{when}</time>
@@ -62,7 +63,7 @@ const HomeList=memo(function HomeList({library,onShowList}:HomeProps){
         });
       case '最近更新':
         return [...documents].sort(byLatestUpdate).slice(0,previewCount).map(doc=>
-          <a className="home-row" key={doc.doc_id} href={href({doc:doc.doc_id})} title={doc.title}>
+          <a className="home-row" key={doc.doc_id} href={href(readingRoute(library,doc))} title={doc.title}>
             <Icon name={doc.doc_type==='user_note'?'note':'file'}/>
             <span className="home-title">{doc.title}</span>
             {doc.updated_at?<time dateTime={doc.updated_at}>{date(doc.updated_at)}</time>
@@ -70,7 +71,7 @@ const HomeList=memo(function HomeList({library,onShowList}:HomeProps){
           </a>);
       case '待整理':
         return pending.slice(0,limit).map(doc=>
-          <a className="home-row" key={doc.doc_id} href={href({doc:doc.doc_id})} title={doc.title}>
+          <a className="home-row" key={doc.doc_id} href={href(readingRoute(library,doc))} title={doc.title}>
             <Icon name="note"/><span className="home-title">{doc.title}</span>
             <span className="home-meta">{pendingReason(doc)}</span>
           </a>);
@@ -116,7 +117,7 @@ export function Home({library,onShowList}:HomeProps){
       {error&&<p role="alert" className="home-empty">{error}</p>}
       {hits.slice(0,previewCount).map(hit=>{
         const doc=library.documents.find(item=>item.doc_id===hit.doc_id);
-        return doc&&<a key={hit.doc_id} className="home-row" href={href({doc:doc.doc_id})} title={doc.title}>
+        return doc&&<a key={hit.doc_id} className="home-row" href={href(readingRoute(library,doc))} title={doc.title}>
           <Icon name={doc.doc_type==='user_note'?'note':'file'}/>
           <span className="home-result"><span className="home-title">{doc.title}</span>
             {hit.snippet&&<span className="home-snippet"><Highlight text={hit.snippet} ranges={hit.highlights}/></span>}

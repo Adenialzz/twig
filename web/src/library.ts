@@ -8,6 +8,12 @@ export const typeFilters: Record<string, string> = {...typeNames,...Object.fromE
 export const label = (doc: WikiDocument) => doc.doc_type==='external_resource' && doc.resource_type ? resourceTypeNames[doc.resource_type] : typeNames[doc.doc_type];
 export const matchesType = (doc: WikiDocument, kind?: string) => !kind || (kind.startsWith('resource:') ? doc.doc_type==='external_resource' && doc.resource_type===kind.slice(9) : doc.doc_type===kind);
 export const date = (value?: string) => value ? value.slice(0,10).replaceAll('-','.') : '日期未记录';
+// 普通入口优先读译文和原文。显式版本链接、批注和已打开的标签保留各自的路由。
+export function readingRoute(library:Library,doc:WikiDocument) {
+  const snapshot=library.snapshots[doc.doc_id];
+  const view=doc.doc_type!=='external_resource'?'source':snapshot?.translation?'translation':snapshot?'source':'';
+  return {doc:doc.doc_id,view} as const;
+}
 export function byLatestUpdate(a:WikiDocument,b:WikiDocument) {
   if(!a.updated_at && b.updated_at)return 1;
   if(a.updated_at && !b.updated_at)return -1;

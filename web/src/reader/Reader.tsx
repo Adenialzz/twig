@@ -4,7 +4,7 @@ import {ReaderBar} from './ReaderBar';
 import {ReadingShell} from './ReadingShell';
 import {loadBilingualMode, saveBilingualMode, type BilingualMode} from './bilingual';
 import {useContext, useEffect, useMemo, useRef, useState, type CSSProperties} from 'react';
-import {bodyText,byLatestUpdate,colors,date,fileURL,label,resourceTypeNames,typeFilters,matchesType} from '../library';
+import {bodyText,byLatestUpdate,readingRoute,colors,date,fileURL,label,resourceTypeNames,typeFilters,matchesType} from '../library';
 import {href,isReading,navigate} from '../route';
 import {useReadingPosition} from './useReadingPosition';
 import {useReadingChrome} from './useReadingChrome';
@@ -58,13 +58,13 @@ export function LibraryPage({library,libraryVersion=0,route,onDocumentUpdated,im
     if(!active)return;
     const onKey=(event:KeyboardEvent)=>{
       if(event.defaultPrevented||event.isComposing||event.metaKey||event.ctrlKey||event.altKey||(event.target as HTMLElement).closest('input,textarea,select,[contenteditable]'))return;
-      if(event.key==='j'&&next)navigate({doc:next.doc_id});
-      else if(event.key==='k'&&prev)navigate({doc:prev.doc_id});
+      if(event.key==='j'&&next)navigate(readingRoute(library,next));
+      else if(event.key==='k'&&prev)navigate(readingRoute(library,prev));
       else if(event.key===']'&&!event.repeat&&!immersive&&!document.querySelector('dialog[open]'))setListCollapsed(collapsed=>!collapsed);
     };
     document.addEventListener('keydown',onKey);
     return ()=>document.removeEventListener('keydown',onKey);
-  },[active,next,prev,immersive]);
+  },[active,next,prev,immersive,library]);
   const visibleResults=results.slice(0,visibleCount);
   const externalScope=route.type==='external_resource'||(route.type||'').startsWith('resource:');
   const singleTypeScope=route.type==='user_note'||route.type==='article';
@@ -91,7 +91,7 @@ export function LibraryPage({library,libraryVersion=0,route,onDocumentUpdated,im
           {visibleResults.map(doc=>{
             const hit=query?hits.get(doc.doc_id):undefined;
             const preview=hit?.snippet??doc.summary.replace(/^正文预览（待整理）：\s*/, '');
-            return <a key={doc.doc_id} className={'document-item'+(route.doc===doc.doc_id?' active':'')} aria-current={route.doc===doc.doc_id?'page':undefined} href={href({doc:doc.doc_id})}>
+            return <a key={doc.doc_id} className={'document-item'+(route.doc===doc.doc_id?' active':'')} aria-current={route.doc===doc.doc_id?'page':undefined} href={href(readingRoute(library,doc))}>
               <h3>{doc.title}</h3>
               {preview&&(hit||preview!==doc.title)&&<p><Highlight text={preview} ranges={hit?.highlights}/></p>}
               <div className="item-meta">{doc.updated_at?`更新 ${date(doc.updated_at)}`:`收录 ${date(doc.ingested_at)}`}</div>
@@ -234,7 +234,7 @@ function Reader({active,onBack,library,libraryVersion=0,route,topic,listCollapse
           {readingNote&&doc ? <Summary key={doc.doc_id} docId={doc.doc_id} library={library} target={annotationTarget} tocTarget={tocTarget} route={route} onDocumentUpdated={onDocumentUpdated}/> : !path ? <div className="empty"><h2>{translated?'暂无中文译文':source?doc?.resource_type==='git_repo'?'暂无仓库正文':'暂无本地原文快照':'暂无知识卡片'}</h2><p>{source?'可以通过上方的「访问原站」阅读完整内容。':'这篇资料已登记，但卡片文件尚不可用。'}</p></div>
             : text===undefined || !bilingualReady ? <div className="loading">正在读取内容…</div> : <Markdown key={annotationKey} annotationKey={annotationKey} annotationTarget={annotationTarget} text={bodyText(text,!!doc&&!source)} path={path} library={library} route={route} tocTarget={tocTarget} bilingualSource={bilingualSource} bilingualMode={bilingualMode}/>}
           {!readingNote&&!!related.length&&<section className="related"><h2>继续探索<span>{related.length} 篇关联资料</span></h2>
-            <div className="related-grid">{related.map(other=><a key={other.doc_id} href={href({doc:other.doc_id})}><span className="badge">{label(other)}</span><span className="related-title">{other.title}</span></a>)}</div>
+            <div className="related-grid">{related.map(other=><a key={other.doc_id} href={href(readingRoute(library,other))}><span className="badge">{label(other)}</span><span className="related-title">{other.title}</span></a>)}</div>
           </section>}
         </div>
       </>}

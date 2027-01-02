@@ -119,8 +119,6 @@ struct OfflineView: View {
     @State private var error: String?
     var body: some View {
         List {
-            Text("仅保留手动保存的 Markdown 快照。离线副本不会同步更新，退出登录或撤销设备后仍保留在本机。")
-                .font(.footnote).foregroundStyle(.secondary)
             if let error { Text(error).foregroundStyle(.red) }
             ForEach(items) { item in
                 NavigationLink {
@@ -134,10 +132,14 @@ struct OfflineView: View {
                         }.padding()
                     }.navigationTitle(item.title)
                 } label: {
-                    VStack(alignment: .leading) {
-                        Text(item.title)
-                        Text(item.host + " · " + item.date.formatted()).font(.caption)
-                    }
+                    HStack(spacing: 12) {
+                        Image(systemName: "doc.text").font(.title3).foregroundStyle(.secondary)
+                        VStack(alignment: .leading, spacing: 5) {
+                            Text(item.title).font(.body.weight(.medium)).lineLimit(2)
+                            Text(item.host + " · " + item.date.formatted(date: .numeric, time: .omitted))
+                                .font(.subheadline).foregroundStyle(.secondary)
+                        }
+                    }.padding(.vertical, 6)
                 }.swipeActions {
                     Button("删除", role: .destructive) {
                         do {
@@ -147,9 +149,21 @@ struct OfflineView: View {
                     }
                 }
             }
-        }.wikiSectionTitle("离线阅读")
-            .task {
-                do { items = try SavedArticle.all() } catch { self.error = error.localizedDescription }
+            if !items.isEmpty {
+                Text("离线副本不会自动更新，退出登录或撤销设备后仍保留在本机。")
+                    .font(.footnote).foregroundStyle(.secondary).listRowSeparator(.hidden)
             }
+        }
+        .listStyle(.plain)
+        .contentMargins(.horizontal, 20, for: .scrollContent)
+        .overlay {
+            if items.isEmpty && error == nil {
+                ContentUnavailableView("暂无离线资料", systemImage: "arrow.down.circle",
+                    description: Text("在线阅读时，点右上角的「⋯」，选择「保存离线副本」。"))
+            }
+        }
+        .task {
+            do { items = try SavedArticle.all() } catch { self.error = error.localizedDescription }
+        }
     }
 }

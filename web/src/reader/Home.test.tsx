@@ -12,8 +12,8 @@ it('keeps the twenty latest documents and updates their views',()=>{
   expect(recentReads()[0]).toMatchObject({doc_id:'4',view:'source'});
   expect(recentReads().some(row=>row.doc_id==='0')).toBe(false);
 });
-it('resumes the last reading view and only shows unfinished notes on request',()=>{
-  recordRead('abc123','source');recordRead('removed','');
+it('opens the note source and only shows unfinished notes on request',()=>{
+  recordRead('abc123','reading-note');recordRead('removed','');
   localStorage.setItem('wiki.readingPosition.doc:abc123:source','{"fraction":0.5}');
   const doc=library.documents[0];
   render(<Home library={{...library,documents:[doc,{...doc,doc_id:'new',title:'新建',summary:'正文预览（待整理）：正文'},{...doc,doc_id:'loose',title:'随记',topics:[]}]}}/>);
@@ -29,7 +29,7 @@ it('falls back to recent updates when all history is stale, with unknown updates
   const [unknown,known]=library.documents;
   render(<Home library={{...library,documents:[unknown,{...known,updated_at:'2026-10-04T08:00:00Z'}]}}/>);
   expect(screen.getByRole('button',{name:'最近更新',pressed:true})).toBeTruthy();
-  expect(screen.getAllByRole('link').map(link=>link.getAttribute('href'))).toEqual(['/library','/doc/def456','/doc/abc123']);
+  expect(screen.getAllByRole('link').map(link=>link.getAttribute('href'))).toEqual(['/library','/doc/def456/source','/doc/abc123/source']);
   expect(screen.getByText('收录 2026.10.05')).toBeTruthy();
   expect(screen.queryByText('还没有阅读记录')).toBeNull();
   select('最近阅读');
@@ -51,4 +51,14 @@ it('previews five recent reads and resets expansion when changing lists',()=>{
   expect(screen.getByText('主题0')).toBeTruthy();
   select('收起');
   expect(screen.queryByText('主题0')).toBeNull();
+});
+
+it('opens a translation from history and displays its own progress',()=>{
+  recordRead('abc123','');
+  localStorage.setItem('wiki.readingPosition.doc:abc123:card','{"fraction":0.8}');
+  localStorage.setItem('wiki.readingPosition.doc:abc123:translation','{"fraction":0.3}');
+  const doc={...library.documents[0],doc_type:'external_resource' as const};
+  const snapshot={path:'source.md',translation:{path:'translation.zh.md',stale:true}};
+  render(<Home library={{...library,documents:[doc],snapshots:{abc123:snapshot}}}/>);
+  expect(screen.getByRole('link',{name:/中文译文.*30%/}).getAttribute('href')).toBe('/doc/abc123/zh');
 });

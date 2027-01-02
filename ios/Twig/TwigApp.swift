@@ -34,6 +34,8 @@ struct RootView: View {
     @State private var refreshWiki = false
     @State private var showingHistory = false
     @State private var scanning = false
+    @State private var showingHelp = false
+    @State private var showingPassword = false
 
     var body: some View {
         if let api = model.client {
@@ -157,28 +159,98 @@ struct RootView: View {
         let refresh: Int
     }
 
+    private enum LoginTab: String, CaseIterable {
+        case connect = "连接工作台", offline = "离线阅读"
+    }
+
+    @State private var loginTab = LoginTab.connect
+
     private var login: some View {
         NavigationStack {
-            Form {
-                Section {
-                    Label("连接 Mac 上的工作台", systemImage: "desktopcomputer")
-                        .font(.headline)
-                    TextField("192.168.1.10:8765", text: $host)
+            VStack(spacing: 0) {
+                HStack(spacing: 0) {
+                    ForEach(LoginTab.allCases, id: \.self) { item in
+                        let active = loginTab == item
+                        Button {
+                            withAnimation(.snappy) { loginTab = item }
+                        } label: {
+                            Text(item.rawValue)
+                                .font(.body.weight(active ? .semibold : .regular))
+                                .foregroundStyle(active ? twigAccent : .primary)
+                                .frame(maxWidth: .infinity, minHeight: 44)
+                                .contentShape(Rectangle())
+                        }
+                        .accessibilityAddTraits(active ? .isSelected : [])
+                    }
+                }
+                .overlay(alignment: .bottom) { Divider() }
+                .overlay(alignment: .bottom) {
+                    GeometryReader { proxy in
+                        Capsule().fill(twigAccent).frame(width: 64, height: 3)
+                            .position(x: proxy.size.width * (loginTab == .connect ? 0.25 : 0.75),
+                                      y: proxy.size.height - 1.5)
+                    }.allowsHitTesting(false)
+                }
+                .padding(.horizontal, 12).padding(.top, 8)
+                TabView(selection: $loginTab) {
+                    connectionForm.tag(LoginTab.connect)
+                    OfflineView().tag(LoginTab.offline)
+                }
+                .tabViewStyle(.page(indexDisplayMode: .never))
+                .onChange(of: loginTab) { _, _ in showingPassword = false }
+            }
+            .disabled(connecting)
+            .toolbar(.hidden, for: .navigationBar)
+        }
+    }
+
+    private var connectionForm: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 12) {
+                HStack(spacing: 0) {
+                    Image(systemName: "desktopcomputer").foregroundStyle(.secondary)
+                        .frame(width: 22).padding(.trailing, 8)
+                    TextField("主机地址", text: $host)
                         .autocorrectionDisabled()
-                        #if os(iOS)
                         .textInputAutocapitalization(.never)
                         .keyboardType(.URL)
-                        #endif
-                    #if os(iOS)
-                    Button("扫码填写主机地址", systemImage: "qrcode.viewfinder") { password = ""; scanning = true }
-                        .sheet(isPresented: $scanning) { Scanner(host: $host) }
-                    #endif
-                    SecureField("局域网密码", text: $password)
-                } footer: {
-                    Text("在 Mac 上启用局域网访问，并连接同一 Wi-Fi，或填写可信的 HTTPS 地址。扫码后先核对主机。HTTP 明文传输密码和会话内容，请仅在可信网络使用。登录后可通过 Agent 操作主机文件和执行命令。")
+                    Button {
+                        password = ""
+                        scanning = true
+                    } label: {
+                        Image(systemName: "qrcode.viewfinder").frame(width: 44, height: 44).contentShape(Rectangle())
+                    }
+                    .accessibilityLabel("扫码填写主机地址")
+                    .sheet(isPresented: $scanning) { Scanner(host: $host) }
+                    Button { showingHelp = true } label: {
+                        Image(systemName: "questionmark.circle").font(.title3)
+                            .frame(width: 44, height: 44).contentShape(Rectangle())
+                    }
+                    .accessibilityLabel("连接与安全说明")
                 }
-                if let warning = model.warning { Text(warning).foregroundStyle(.red) }
+                .padding(.leading, 12)
+                .background(Color.secondary.opacity(0.13), in: RoundedRectangle(cornerRadius: 12))
+                HStack(spacing: 8) {
+                    Image(systemName: "lock").foregroundStyle(.secondary).frame(width: 22)
+                    Group {
+                        if showingPassword {
+                            TextField("局域网密码", text: $password)
+                                .autocorrectionDisabled().textInputAutocapitalization(.never)
+                        } else {
+                            SecureField("局域网密码", text: $password)
+                        }
+                    }.textContentType(.password)
+                    Button { showingPassword.toggle() } label: {
+                        Image(systemName: showingPassword ? "eye.slash" : "eye")
+                            .frame(width: 44, height: 44).contentShape(Rectangle())
+                    }
+                    .accessibilityLabel(showingPassword ? "隐藏密码" : "显示密码")
+                }
+                .padding(.leading, 12)
+                .background(Color.secondary.opacity(0.13), in: RoundedRectangle(cornerRadius: 12))
+                if let warning = model.warning { Text(warning).font(.footnote).foregroundStyle(.red) }
                 Button {
+                    showingPassword = false
                     connecting = true
                     Task {
                         defer { connecting = false }
@@ -197,21 +269,22 @@ struct RootView: View {
                         } catch { model.warning = error.localizedDescription }
                     }
                 } label: {
-                    HStack {
-                        Spacer()
-                        if connecting { ProgressView() } else { Text("连接工作台").bold() }
-                        Spacer()
+                    Group {
+                        if connecting { ProgressView() } else { Text("连接").bold() }
                     }
+                    .frame(maxWidth: .infinity, minHeight: 36)
                 }
+                .buttonStyle(.borderedProminent)
+                .buttonBorderShape(.roundedRectangle(radius: 12))
                 .disabled(password.isEmpty || host.isEmpty)
-                NavigationLink { OfflineView() } label: {
-                    Label("离线阅读", systemImage: "arrow.down.circle")
-                }
             }
-            .disabled(connecting)
-            .formStyle(.grouped)
-            .navigationTitle("Twig")
+            .padding(.horizontal, 20).padding(.top, 20)
+        }
+        .scrollDismissesKeyboard(.interactively)
+        .alert("连接与安全说明", isPresented: $showingHelp) {
+            Button("知道了", role: .cancel) {}
+        } message: {
+            Text("在 Mac 上开启局域网访问，让手机与 Mac 连接同一 Wi-Fi。扫码或手动填写主机地址（如 192.168.1.10:8765），核对地址后输入密码。也可以填写可信的 HTTPS 地址。\n\nHTTP 会明文传输密码和会话内容，请仅在可信网络中使用。登录后可通过 Agent 操作 Mac 上的文件和执行命令。")
         }
     }
-
 }

@@ -271,6 +271,8 @@ it('dismisses the list on selection, outside click and Escape, keeping its filte
   await userEvent.selectOptions(screen.getByLabelText('按主题筛选'),'agent');
   await userEvent.click(screen.getByText('标题排序'));
   await userEvent.click(screen.getByRole('heading',{name:'测试笔记',level:3}));
+  await screen.findByText('笔记原文正文');
+  await userEvent.click(screen.getByRole('link',{name:'卡片'}));
   await screen.findByText('笔记卡片正文');
   expect(location.pathname+location.search).toBe('/doc/abc123');
   expect(notes.getAttribute('aria-expanded')).toBe('false');
@@ -303,8 +305,8 @@ async function openNoteFromList(){
   history.replaceState(null,'','/notes');
   render(<App/>);
   await userEvent.click(await screen.findByRole('heading',{name:'测试笔记',level:3}));
-  await screen.findByText('笔记卡片正文');
-  expect(location.pathname+location.search).toBe('/doc/abc123');
+  await screen.findByText('笔记原文正文');
+  expect(location.pathname+location.search).toBe('/doc/abc123/source');
 }
 it('opens search with /, lets the user type ] and keeps the drawer dismissed after a delayed search',async()=>{
   await openNoteFromList();
@@ -333,7 +335,7 @@ it('keeps Wiki and journal tabs independent and opens entries for editing',async
   expect(screen.getByRole('region',{name:'随笔列表'})).toBeTruthy();
   expect(screen.getAllByRole('tab')).toHaveLength(1);
   await userEvent.click(screen.getByRole('link',{name:'Wiki'}));
-  expect(location.pathname).toBe('/doc/abc123');
+  expect(location.pathname).toBe('/doc/abc123/source');
   expect(screen.queryByRole('tab',{name:/随笔/})).toBeNull();
   await userEvent.click(screen.getByRole('link',{name:'随笔'}));
   expect(location.pathname).toBe('/journal/entry');

@@ -1,3 +1,4 @@
+import {readingRoute} from '../library';
 import './openui.css';
 import { createContext, useContext, useEffect, useId, useRef, useState, type CSSProperties, type KeyboardEvent } from 'react';
 import {
@@ -77,7 +78,7 @@ const DocLinkComp = defineComponent({
     const title = doc?.title ?? props.docId;
     const typeLabel = doc ? (docTypeLabels[doc.doc_type] ?? doc.doc_type) : '未知 ID';
     return (
-      <a className="openui-doc" href={href({ doc: props.docId })}>
+      <a className="openui-doc" href={href(wiki&&doc?readingRoute(wiki,doc):{doc:props.docId})}>
         <div className="openui-doc-head">
           <span className="openui-doc-title">{title} ↗</span>
           <span className="openui-doc-meta">{typeLabel} · {props.docId}</span>

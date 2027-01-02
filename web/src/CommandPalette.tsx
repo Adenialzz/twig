@@ -1,6 +1,6 @@
 import {useEffect, useMemo, useRef, useState} from 'react';
 import {Icon, type IconName} from './Icon';
-import {label} from './library';
+import {label,readingRoute} from './library';
 import {href, navigate} from './route';
 import {useSearch} from './useSearch';
 import {Highlight} from './Search';
@@ -35,18 +35,20 @@ export function CommandPalette({library, onClose,onSelect=navigate}: {library: L
     if (!query) {
       return recentReads().flatMap(read => {
         const doc = documents.get(read.doc_id);
-        return doc ? [{key: doc.doc_id, title: doc.title, detail: viewNames[read.view] || label(doc), route: {doc: doc.doc_id, view: read.view}, icon: 'history' as const}] : [];
+        if(!doc)return [];
+        const route=readingRoute(library,doc);
+        return [{key: doc.doc_id, title: doc.title, detail: viewNames[route.view], route, icon: 'history' as const}];
       }).slice(0, 8);
     }
     const items: Entry[] = search.hits.slice(0, 12).flatMap(hit => {
       const doc = documents.get(hit.doc_id);
-      return doc ? [{key: doc.doc_id, title: doc.title, detail: label(doc), snippet: hit.snippet, highlights: hit.highlights, route: {doc: doc.doc_id}, icon: 'file' as const}] : [];
+      return doc ? [{key: doc.doc_id, title: doc.title, detail: label(doc), snippet: hit.snippet, highlights: hit.highlights, route: readingRoute(library,doc), icon: 'file' as const}] : [];
     });
     if (search.hits.length > 12) {
       items.push({key: 'view-all', title: `查看全部 ${search.hits.length} 条匹配结果`, route: {page: 'library', q: query}, icon: 'search'});
     }
     return items;
-  }, [query, search.hits, documents]);
+  }, [query, search.hits, documents, library]);
   const current = Math.min(index, Math.max(0, entries.length - 1));
   useEffect(() => {setIndex(0);}, [query]);
   useEffect(() => {document.getElementById('palette-option-' + current)?.scrollIntoView({block: 'nearest'});}, [current]);
